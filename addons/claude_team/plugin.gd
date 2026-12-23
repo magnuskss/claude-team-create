@@ -66,7 +66,7 @@ func _on_action(id: String, text: String) -> void:
 				_panel.show_note(r.get("error", "Copied. Send it to your friend. Whoever has the code can change your game.")))
 		"claude":
 			_link.ask("start_claude", {}, func(r: Dictionary) -> void:
-				_panel.show_note(r.get("error", "Look for the new window. This moves on when Claude is ready.")))
+				_panel.show_note(r.get("error", "Claude is opening. This moves on when it is connected.")))
 		"goal":
 			_link.ask("user_message", {"text": text}, func(r: Dictionary) -> void:
 				_panel.show_note(r.get("error", "Sent to Claude on this PC."))

@@ -275,8 +275,9 @@ const views = {
         plain('Make a copy of this app', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file to your friend.'); }));
     }
     if (g.id === 'claude') {
-      sign.append(state.claude ? go(g.button, 'Opening', async () => { await call('start_claude'); note('Look for the new window. This page moves on when Claude is ready.'); await new Promise((r) => setTimeout(r, 4000)); })
+      sign.append(state.claude ? go(g.button, 'Opening', async () => { await call('start_claude'); note('Claude is opening. This page moves on when it is connected.'); await new Promise((r) => setTimeout(r, 4000)); })
         : go('Install Claude Code', 'Opening', async () => { await call('link', { to: 'claude' }); }));
+      if (state.both) sign.append(plain('Use a Claude Code window instead', 'Opening', async () => { await call('start_claude', { terminal: true }); note('Look for the new window. This page moves on when Claude is connected.'); }));
     }
     if (g.id === 'goal') {
       const goal = el('textarea', { className: 'field', rows: 3, placeholder: g.input, 'aria-label': g.title });
@@ -286,6 +287,7 @@ const views = {
     const steps = el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label)));
     const hint = !state.godot && el('p', { className: 'hint', textContent: 'No Team at the top of Godot yet? If your game was already open, choose Project, then Reload Current Project.' });
     return [sign, steps, hint, el('div', { className: 'more' },
+      state.host && g.id !== 'invite' && plain('Copy the code', 'Copying', async () => { await navigator.clipboard.writeText((await call('invite')).code); note('Copied. Send it to your friend. Whoever has the code can change your game.'); }),
       plain('Open Godot', 'Opening', async () => { await call('open_godot'); note('Godot is opening. Your team is on the Team screen, at the top.'); }),
       plain('Use another game', 'Closing', async () => { await call('leave'); screen = 'home'; }))];
   },
@@ -299,7 +301,7 @@ async function refresh() {
   stage(state.home ? null : state.agents);
   document.title = state.home ? 'Claude Team Create' : `${state.project} - Claude Team Create`;
   // Redraw only when the step changes, so typing is never interrupted.
-  const key = name === 'team' ? JSON.stringify([state.guide, state.claude, state.godot]) : name + (name === 'join_where' ? join.folder : '');
+  const key = name === 'team' ? JSON.stringify([state.guide, state.claude, state.both, state.godot]) : name + (name === 'join_where' ? join.folder : '');
   if (key === shown) return;
   const step = name === 'team' ? state.guide.id + state.guide.title : name;
   if (step !== lastStep) note(''); // a hint for the previous step would only confuse

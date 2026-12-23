@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { Daemon } from '../lib/daemon.mjs';
 import { ensureRepo } from '../lib/git.mjs';
+import { HELLO_PROMPT, appLink } from '../lib/launch.mjs';
 import { setup } from '../lib/setup.mjs';
 import { safePath, sha } from '../lib/state.mjs';
 
@@ -127,6 +128,20 @@ test('offline work is merged on reconnect and the hub survives a restart', async
   await until(() => a.read('new.gd') === 'new\n', 'new file');
   await until(() => a.read('gone.gd') === 'edited\n' && b.read('gone.gd') === 'edited\n', 'an edit beats a delete');
   assert.equal(b.d.view.tasks[1].title, 'Persist me');
+});
+
+test('the Claude app opens on the game, and a worktree session is told it is in the wrong place', async () => {
+  const link = new URL(appLink('C:\\My games\\R&D #1', false));
+  assert.equal(link.href.split('?')[0], 'claude://code/new');
+  assert.deepEqual([link.searchParams.get('folder'), link.searchParams.get('q')], ['C:\\My games\\R&D #1', HELLO_PROMPT]);
+
+  const { a } = await pair({ 'x.gd': 'one\n' });
+  const copy = path.join(a.root, '.claude', 'worktrees', 'w1');
+  assert.match((await a.hook('start', { cwd: copy })).text, /Worktree switched off/);
+  assert.match((await a.hook('pre', { cwd: copy, file: path.join(copy, 'x.gd') })).deny, /separate copy/);
+  assert.match((await a.hook('pre', { cwd: path.join(os.tmpdir(), 'elsewhere'), file: 'x.gd' })).deny, /separate copy/);
+  assert.equal((await a.hook('pre', { cwd: a.root, file: path.join(a.root, 'x.gd') })).deny, undefined);
+  assert.match((await a.hook('start', { cwd: a.root })).text, /You are claude-a/);
 });
 
 test('the app itself is never taken for a game', async () => {
@@ -294,6 +309,10 @@ test('the guide names the next step, and a goal from the user always gets throug
   for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
   await until(() => step(a).id === 'goal' && step(b).id === 'goal', 'both Claudes on');
   assert.deepEqual(step(a).steps.map((s) => s.done), [true, true, false]);
+
+  await a.hook('prompt', { prompt: HELLO_PROMPT });
+  assert.deepEqual(a.d.view.ideas['claude-a'] ?? [], [], 'the ready-made hello is not an idea for the game');
+  await a.hook('stop');
 
   a.d.wakes = a.d.config.maxAutoWakes = 1; // the limit is for agents, not for the user
   const idle = a.hook('idle');

@@ -12,7 +12,7 @@ On **both** PCs:
 
 - Windows 10 or 11
 - [Godot 4.7 or newer](https://godotengine.org/download/windows/)
-- [Claude Code](https://code.claude.com/docs/en/setup), each with your own Claude account
+- The [Claude app](https://claude.com/download) or [Claude Code](https://code.claude.com/docs/en/setup), each with your own Claude account
 - [Node.js](https://nodejs.org/en/download)
 
 Git is also needed. If it is missing, the app offers to install it.
@@ -39,7 +39,8 @@ One of you has the game, or makes a new empty project in Godot. That is **you** 
 ### You, with the game
 
 1. Press **Get started**, then **Start a team**, and pick your game.
-2. Press **Copy the code** and send it to your friend.
+2. Connect your Claude, as shown below.
+3. Press **Copy the code** and send it to your friend.
 
 ![First screen: Start a team or Join a team](docs/home.png)
 
@@ -51,16 +52,28 @@ The code is a password. Whoever has it can read and change your game, so send it
 
 1. Press **Get started**, then **Join a team**.
 2. Paste the code, press **Next**, then **Join the team**.
+3. Connect your Claude, as shown below.
 
 The game is copied over by itself. When the cable between the two houses lights up, you are connected.
 
 If Windows asks whether Node.js may use the network, you can say yes or no. Yes makes it faster when you are in the same house.
 
+### Connect your Claude
+
+1. Press **Connect Claude**. The Claude app opens on your game.
+2. Say yes when it asks about the folder. If you see a **Worktree** switch, keep it off.
+3. A message is already written. Send it.
+
+![The Connect Claude button](docs/claude.png)
+
+The light in your window changes to **Claude is ready**. From then on, that chat is part of the team. Other chats in the Claude app are not.
+
+You can also do it by hand: start a new chat in the **Code** tab, choose your game's folder, and send a message.
+
 ### Both of you
 
-1. Press **Start Claude**. The first time, Claude may ask you to sign in and to trust the folder.
-2. Press **Open Godot**. Your game opens. Click **Team** at the top.
-3. Write what you want to make and press **Start building**. You can both do this.
+1. Press **Open Godot**. Your game opens. Click **Team** at the top.
+2. Write what you want to make and press **Start building**. You can both do this.
 
 ![Both PCs connected, and a box to write what to build](docs/goal.png)
 
@@ -78,6 +91,8 @@ You can add ideas at any time. Work that has already started just goes on.
 
 ## If something goes wrong
 
+- **It says "Claude is off".** The chat was closed. Press **Connect Claude** again.
+- **Claude says it works in a separate copy.** Worktree was on. Start a new chat with it off.
 - **There is no Team at the top of Godot.** Your game was probably already open. In Godot, choose **Project**, then **Reload Current Project**.
 - **Your friend can't connect.** Your PC has to be on, with your game open in Godot. Give it half a minute. If it still fails, press **Copy the code** and send it again.
 - **You changed the same thing at the same time.** Changes in different parts of a script are put together. If they clash, both versions are kept and a Claude is asked to combine them.
@@ -86,7 +101,7 @@ You can add ideas at any time. Work that has already started just goes on.
 
 ## The next time
 
-Open the game in Godot on both PCs. They find each other again. Then press **Start Claude**.
+Open the game in Godot on both PCs. They find each other again. Then press **Connect Claude**.
 
 The PC that started the team has to be on. If only your friend is there, they can still work, and it is put together when you are back.
 
