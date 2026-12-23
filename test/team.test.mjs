@@ -9,7 +9,7 @@ import { after, describe, test } from 'node:test';
 import { Daemon } from '../lib/daemon.mjs';
 import { ensureRepo } from '../lib/git.mjs';
 import { HELLO_PROMPT, appLink } from '../lib/launch.mjs';
-import { setup } from '../lib/setup.mjs';
+import { repair, setup } from '../lib/setup.mjs';
 import { safePath, sha } from '../lib/state.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -142,6 +142,21 @@ test('the Claude app opens on the game, and a worktree session is told it is in 
   assert.match((await a.hook('pre', { cwd: path.join(os.tmpdir(), 'elsewhere'), file: 'x.gd' })).deny, /separate copy/);
   assert.equal((await a.hook('pre', { cwd: a.root, file: path.join(a.root, 'x.gd') })).deny, undefined);
   assert.match((await a.hook('start', { cwd: a.root })).text, /You are claude-a/);
+});
+
+test('a newer app brings its Team screen to a game that has an old one', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-old-')), panel = path.join(root, 'addons', 'claude_team', 'panel.gd'), mine = path.join(root, 'addons', 'claude_team', 'panel.gd.uid');
+  try {
+    fs.writeFileSync(path.join(root, 'project.godot'), 'config_version=5\n');
+    await setup(root, { role: 'host' });
+    const fresh = fs.readFileSync(panel);
+    fs.writeFileSync(panel, 'old'); fs.writeFileSync(mine, 'uid://game');
+    fs.rmSync(path.join(root, 'addons', 'claude_team', 'city.gd'));
+    await repair(root);
+    assert.ok(fs.readFileSync(panel).equals(fresh));
+    assert.ok(fs.existsSync(path.join(root, 'addons', 'claude_team', 'city.gd')));
+    assert.equal(fs.readFileSync(mine, 'utf8'), 'uid://game');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('the app itself is never taken for a game', async () => {

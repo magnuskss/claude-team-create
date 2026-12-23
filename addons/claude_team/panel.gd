@@ -6,12 +6,16 @@ signal action_requested(id: String, text: String)
 signal open_requested(path: String)
 
 const COLUMNS := {"planned": "Planned", "in_progress": "In progress", "blocked": "Blocked", "completed": "Completed"}
+const City := preload("res://addons/claude_team/city.gd")
+const Face := preload("res://addons/claude_team/face.gd")
 const ART := "res://addons/claude_team/art/"
-const DEEP := Color("0e1120")
-const STREET := Color("151929")
-const WALL := Color("262d47")
+const DEEP := Color("0a0c20")
+const STREET := Color("10122e")
+const WALL := Color("20244c")
+const RIM := Color("3c4280")
+const LINE := Color("6b74c0")
 const CREAM := Color("f8ead8")
-const DUSK := Color("bcabc2")
+const DUSK := Color("b9b3d9")
 const SUN := Color("ffcf4a")
 const MINT := Color("8fe0b0")
 const CORAL := Color("ff8a7d")
@@ -37,6 +41,10 @@ var _names: Array[String] = []
 var _me := ""
 var _pixel: FontFile
 var _shown := {}
+var _progress: ProgressBar
+var _score: Label
+var _score_row: HBoxContainer
+var _known: Dictionary[String, bool] = {}
 var _scale := 1.0
 
 
@@ -54,8 +62,22 @@ func _ready() -> void:
 	add_child(page)
 
 	page.add_child(_sign())
-	_steps = _hbox(32)
+	_steps = _hbox(12)
 	page.add_child(_steps)
+	_score_row = _hbox(14)
+	_score_row.visible = false
+	page.add_child(_score_row)
+	_score = _label("", &"bold")
+	_score.add_theme_color_override(&"font_color", MINT)
+	_score_row.add_child(_score)
+	_progress = ProgressBar.new()
+	_progress.show_percentage = false
+	_progress.max_value = 1.0
+	_progress.step = 0.0
+	_progress.custom_minimum_size = Vector2(0, 14) * _scale
+	_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_score_row.add_child(_progress)
 
 	_warning = _label("", &"warning")
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -148,9 +170,17 @@ func _fill_agents(agents: Array) -> void:
 		var tint := _agent_color(agent["name"])
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override(&"panel", _box(WALL, 10))
+		card.add_theme_stylebox_override(&"panel", _frame(WALL, tint if agent.get("online", false) else RIM, 12))
+		var across := _hbox(16)
+		card.add_child(across)
+		var face := Face.new()
+		face.tint = tint
+		face.state = agent["state"] if agent.get("online", false) else "offline"
+		face.custom_minimum_size = Vector2(80, 64) * _scale
+		across.add_child(face)
 		var rows := _vbox(4)
-		card.add_child(rows)
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		across.add_child(rows)
 		var head := _hbox(8)
 		rows.add_child(head)
 		var working: bool = agent["state"] == "working"
@@ -187,16 +217,34 @@ func _fill_tasks(tasks: Array) -> void:
 		var status: String = task["status"]
 		counts[status] += 1
 		if counts[status] <= 30:
-			_board[status].add_child(_task_card(task))
+			var card := _task_card(task)
+			_board[status].add_child(card)
+			# A task that is new here, or just moved to this column, drops in.
+			var key := "%d %s" % [task["id"], status]
+			if not _known.has(key) and not _shown.is_empty():
+				card.modulate.a = 0.0
+				var drop := card.create_tween()
+				drop.tween_property(card, ^"modulate", Color(2, 2, 2, 1), 0.12)
+				drop.tween_property(card, ^"modulate", Color.WHITE, 0.35)
+			_known[key] = true
 	if tasks.is_empty():
 		_board["planned"].add_child(_label("Tasks appear here", &"dim"))
 	for status: String in COLUMNS:
 		_titles[status].text = "%s  %d" % [COLUMNS[status], counts[status]]
+	_score_row.visible = not tasks.is_empty() and not _steps.visible
+	_score.text = "%d of %d tasks done" % [counts["completed"], tasks.size()]
+	create_tween().tween_property(_progress, ^"value", float(counts["completed"]) / maxi(1, tasks.size()), 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _task_card(task: Dictionary) -> Control:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override(&"panel", _box(WALL, 8))
+	var box := _frame(WALL, RIM, 8)
+	box.border_width_left = int(5 * _scale)
+	if task["assignee"]:
+		box.border_color = _agent_color(task["assignee"])
+		box.set_border_width_all(0)
+		box.border_width_left = int(5 * _scale)
+	card.add_theme_stylebox_override(&"panel", box)
 	var rows := _vbox(2)
 	card.add_child(rows)
 	var title := _label("#%d %s" % [task["id"], task["title"]], &"")
@@ -272,13 +320,9 @@ func _fill_owned(claims: Array, conflicts: Array) -> void:
 func _sign() -> Control:
 	var box := PanelContainer.new()
 	box.clip_contents = true
-	box.add_theme_stylebox_override(&"panel", _box(DEEP, 0))
-	var city := TextureRect.new()
-	city.texture = ImageTexture.create_from_image(_load_city())
-	city.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	city.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	city.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	box.add_child(city)
+	box.custom_minimum_size = Vector2(0, 200) * _scale
+	box.add_theme_stylebox_override(&"panel", _frame(DEEP, LINE, 0))
+	box.add_child(City.new())
 	var edge := MarginContainer.new()
 	for side: StringName in [&"margin_left", &"margin_top", &"margin_right", &"margin_bottom"]:
 		edge.add_theme_constant_override(side, int(18 * _scale))
@@ -288,7 +332,8 @@ func _sign() -> Control:
 	var plate := PanelContainer.new() # keeps the words readable in front of the city
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plate.size_flags_stretch_ratio = 2.0
-	plate.add_theme_stylebox_override(&"panel", _box(DEEP, 16))
+	plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plate.add_theme_stylebox_override(&"panel", _frame(STREET, LINE, 18))
 	row.add_child(plate)
 	var words := _vbox(8)
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -312,15 +357,17 @@ func _sign() -> Control:
 	words.add_child(_note)
 	_go = Button.new()
 	_go.visible = false
-	_go.custom_minimum_size = Vector2(230, 70) * _scale
+	_go.custom_minimum_size = Vector2(240, 74) * _scale
 	_go.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_go.add_theme_font_override(&"font", _pixel)
 	_go.add_theme_font_size_override(&"font_size", _px(20))
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
-		var face := _box(SUN.lightened(0.35) if state == &"hover" else SUN, 14)
-		face.border_color = Color("cf7f2c")
-		face.border_width_bottom = int((3 if state == &"pressed" else 6) * _scale)
+		var face := _frame(SUN.lightened(0.35) if state == &"hover" else SUN, Color("c9742a"), 14)
+		face.set_border_width_all(0)
+		face.border_width_bottom = int((3 if state == &"pressed" else 8) * _scale)
+		face.content_margin_top = (18 if state == &"pressed" else 12) * _scale
+		face.content_margin_bottom = (14 if state == &"pressed" else 20) * _scale
 		_go.add_theme_stylebox_override(state, face)
 	for color: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
 		_go.add_theme_color_override(color, DEEP)
@@ -338,6 +385,15 @@ func _show_guide(guide: Dictionary) -> void:
 		return
 	if guide["id"] != _guide.get("id", ""):
 		show_note("")
+	if guide["title"] != _guide.get("title", ""): # spell the new step out, as games do
+		_title.visible_ratio = 0.0
+		_text.visible_ratio = 0.0
+		var speak := create_tween()
+		speak.tween_property(_title, ^"visible_ratio", 1.0, 0.35)
+		speak.tween_property(_text, ^"visible_ratio", 1.0, 0.45)
+		_go.pivot_offset = _go.custom_minimum_size / 2.0
+		_go.scale = Vector2.ONE * 0.8
+		_go.create_tween().tween_property(_go, ^"scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_guide = guide
 	_action = guide["id"]
 	_title.text = guide["title"]
@@ -355,9 +411,27 @@ func _show_guide(guide: Dictionary) -> void:
 		var done: bool = steps[i]["done"]
 		var current := now and not done
 		now = now and done
-		var label := _label("%s  %s" % ["\u2713" if done else str(i + 1), steps[i]["label"]], &"bold")
-		label.add_theme_color_override(&"font_color", SUN if current else MINT if done else DUSK)
+		var color := SUN if current else MINT if done else RIM
+		var stop := _label("\u2713" if done else str(i + 1), &"bold")
+		stop.custom_minimum_size = Vector2(34, 34) * _scale
+		stop.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stop.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		stop.add_theme_stylebox_override(&"normal", _frame(color, color, 0))
+		stop.add_theme_color_override(&"font_color", DEEP if done or current else CREAM)
+		_steps.add_child(stop)
+		var label := _label(steps[i]["label"], &"bold")
+		label.add_theme_color_override(&"font_color", DUSK if color == RIM else color)
 		_steps.add_child(label)
+		if i < steps.size() - 1:
+			var road := ColorRect.new()
+			road.color = color if done else RIM
+			road.custom_minimum_size = Vector2(48, 3) * _scale
+			road.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			_steps.add_child(road)
+	if _steps.visible:
+		_score_row.visible = false
+	elif _shown.get("tasks", []) != []:
+		_score_row.visible = true
 
 
 # ---- building blocks ----
@@ -370,6 +444,7 @@ func _column(status: String) -> Control:
 	scroll.add_child(_board[status])
 	var box := _section(COLUMNS[status], scroll, 1.0)
 	_titles[status] = box.get_child(0).get_child(0)
+	_titles[status].add_theme_color_override(&"font_color", {"in_progress": SUN, "blocked": CORAL, "completed": MINT}.get(status, CREAM))
 	return box
 
 
@@ -378,7 +453,7 @@ func _section(title: String, content: Control, ratio: float) -> PanelContainer:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_stretch_ratio = ratio
 	box.custom_minimum_size = Vector2(0, 120) * _scale
-	box.add_theme_stylebox_override(&"panel", _box(DEEP, 10))
+	box.add_theme_stylebox_override(&"panel", _frame(DEEP, RIM, 12))
 	var rows := _vbox(6)
 	box.add_child(rows)
 	rows.add_child(_label(title, &"bold"))
@@ -441,7 +516,18 @@ func _box(color: Color, margin: int) -> StyleBoxFlat:
 	return box
 
 
-## The Team screen brings its own evening colours, whatever editor theme is in use.
+## A box with an outline and stepped corners, like the windows of an old game.
+func _frame(color: Color, line: Color, margin: int) -> StyleBoxFlat:
+	var box := _box(color, margin)
+	box.border_color = line
+	box.set_border_width_all(int(2 * _scale))
+	box.set_corner_radius_all(int(5 * _scale))
+	box.corner_detail = 1
+	box.anti_aliasing = false
+	return box
+
+
+## The Team screen brings its own night colours, whatever editor theme is in use.
 func _night_theme() -> Theme:
 	var night := Theme.new()
 	night.set_color(&"font_color", &"Label", CREAM)
@@ -461,10 +547,10 @@ func _night_theme() -> Theme:
 	night.set_color(&"font_color", &"LineEdit", CREAM)
 	night.set_color(&"font_placeholder_color", &"LineEdit", DUSK)
 	night.set_color(&"caret_color", &"LineEdit", SUN)
-	night.set_stylebox(&"normal", &"LineEdit", _box(WALL, 10))
-	var focus := _box(Color.TRANSPARENT, 10)
-	focus.set_border_width_all(int(2 * _scale))
-	focus.border_color = SUN
+	night.set_stylebox(&"normal", &"LineEdit", _frame(DEEP, RIM, 10))
+	night.set_stylebox(&"background", &"ProgressBar", _frame(DEEP, RIM, 0))
+	night.set_stylebox(&"fill", &"ProgressBar", _frame(MINT, MINT, 0))
+	var focus := _frame(Color.TRANSPARENT, SUN, 10)
 	focus.draw_center = false
 	night.set_stylebox(&"focus", &"LineEdit", focus)
 	return night
@@ -479,12 +565,6 @@ func _load_font() -> FontFile:
 	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	font.fallbacks = [EditorInterface.get_editor_theme().get_font(&"main", &"EditorFonts")]
 	return font
-
-
-func _load_city() -> Image:
-	var city := Image.new()
-	city.load_png_from_buffer(FileAccess.get_file_as_bytes(ART + "city.png"))
-	return city
 
 
 ## The pixel font is only sharp at multiples of ten.
