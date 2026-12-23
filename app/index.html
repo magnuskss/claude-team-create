@@ -6,97 +6,84 @@
 <title>Claude Team Create</title>
 <link rel="icon" href="data:,">
 <style>
+  @font-face { font-family: "Team Pixel"; src: url(data:font/ttf;base64,PIXEL_FONT); }
   :root {
-    --sky: #cfe3f1; --ink: #10243a; --quiet: #41586e; --paper: #f6fafd;
-    --sign: #00583a; --sign-text: #fff; --sign-quiet: #cdeadd;
-    --go: #ffc928; --go-press: #eab100;
-    --a: #1d5fd1; --b: #d9610b; --off: #8fa6b8;
+    --street: #151929; --wall: #262d47; --deep: #0e1120; --cream: #f8ead8; --dusk: #bcabc2;
+    --sun: #ffcf4a; --amber: #cf7f2c; --a: #74c7ff; --b: #ff9d62; --mint: #8fe0b0; --s: 3px;
+    --step: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px,
+      100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px));
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; background: var(--sky); color: var(--ink);
-    font: 400 18px/1.45 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
-  }
-  main { max-width: 900px; margin: 0 auto; padding: 28px 24px 40px; }
-  h1, h2, p { margin: 0; }
+  /* Pixel text stays sharp only at multiples of 10 px. */
+  body { margin: 0; min-height: 100vh; background: var(--street); color: var(--cream); font: 400 20px/30px "Team Pixel", "Segoe UI", sans-serif; }
+  h1, h2, p { margin: 0; font-weight: 400; }
   button, input, textarea { font: inherit; color: inherit; }
-  :focus-visible { outline: 4px solid var(--ink); outline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
 
-  /* The two PCs and their cable: this is the status display. */
-  .stage { display: block; width: 100%; max-width: 720px; margin: 0 auto 20px; }
-  .stage .screen { fill: var(--off); transition: fill .4s; }
-  .stage .shell { fill: var(--ink); }
-  .stage .on-a { fill: var(--a); }
-  .stage .on-b { fill: var(--b); }
-  .stage text { font-family: inherit; text-anchor: middle; fill: #fff; font-size: 19px; }
-  .stage .who { fill: var(--ink); font-size: 18px; }
-  .stage .cable { fill: none; stroke: var(--off); stroke-width: 9; stroke-linecap: round; transition: stroke .4s; }
-  .stage .cable.on { stroke: var(--sign); }
+  /* Two apartments and the cable between them: this is the status display. */
+  .stage { position: relative; height: calc(112 * var(--s)); overflow: hidden; }
+  .stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .plate { position: absolute; top: calc(79 * var(--s)); width: calc(100 * var(--s)); text-align: center; }
+  .plate.a { left: calc(50% - 150 * var(--s)); --mine: var(--a); }
+  .plate.b { left: calc(50% + 50 * var(--s)); --mine: var(--b); }
+  .plate b { display: block; font-weight: 400; font-size: 30px; line-height: 30px; }
+  .plate span { color: var(--dusk); }
+  .plate.on b { color: var(--mine); }
+  .plate.on span { color: var(--cream); }
 
-  .sign {
-    background: var(--sign); color: var(--sign-text); border-radius: 18px; padding: 30px 34px 34px;
-    box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--sign-text);
-  }
-  .sign h1, .sign h2 { font-weight: 600; font-size: 38px; line-height: 1.12; text-wrap: balance; }
-  .sign p { margin-top: 10px; color: var(--sign-quiet); font-size: 20px; max-width: 58ch; }
+  main { max-width: 900px; margin: 0 auto; padding: 30px 24px 48px; }
+  .title, .sign h1 { font-size: 40px; line-height: 40px; text-wrap: balance; }
+  .title { text-align: center; margin-bottom: 30px; }
+  .sign h2 { font-size: 30px; line-height: 30px; }
+  .sign p { margin-top: 12px; color: var(--dusk); max-width: 62ch; overflow-wrap: anywhere; }
   .go {
-    display: block; width: 100%; margin-top: 22px; padding: 20px 24px; border: 0; border-radius: 12px; cursor: pointer;
-    background: var(--go); color: var(--ink); font-size: 28px; font-weight: 600; box-shadow: 0 5px 0 var(--go-press);
+    display: block; width: 100%; margin-top: 24px; padding: 21px 24px 27px; border: 0; cursor: pointer; clip-path: var(--step);
+    background: var(--sun); color: var(--deep); font-size: 30px; line-height: 30px; box-shadow: inset 0 -6px 0 var(--amber);
   }
-  .go:hover { background: #ffd451; }
-  .go:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--go-press); }
-  .go:disabled { cursor: default; background: #d8dfb9; box-shadow: none; }
-  .sign .go + p { margin-top: 28px; }
-  .sign :focus-visible { outline-color: #fff; }
-  .field {
-    display: block; width: 100%; margin-top: 20px; padding: 14px 16px; border: 0; border-radius: 10px;
-    background: #fff; color: var(--ink); font-size: 20px; resize: vertical;
-  }
-  .field::placeholder { color: #5f7488; }
-  .field.code { font-family: Consolas, monospace; font-size: 15px; word-break: break-all; }
+  .go:hover { background: #ffe08a; }
+  .go:active { padding: 24px 24px 24px; box-shadow: inset 0 -3px 0 var(--amber); }
+  .go:disabled { cursor: default; background: #8d86a3; box-shadow: none; }
+  .go:focus-visible, .projects button:focus-visible { outline: 3px solid var(--deep); outline-offset: -9px; }
+  .sign .go + p { margin-top: 30px; }
+  .field { display: block; width: 100%; margin-top: 24px; padding: 15px 18px; border: 0; clip-path: var(--step); background: var(--wall); color: var(--cream); resize: vertical; }
+  .field:focus-visible { outline: 3px solid var(--sun); outline-offset: -6px; }
+  .field::placeholder { color: var(--dusk); opacity: 1; }
+  .field.code { font: 15px/22px Consolas, monospace; word-break: break-all; }
 
-  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .choices { display: grid; grid-template-columns: 300px 300px; justify-content: space-between; margin: 0 -24px; }
   .choices .sign { display: flex; flex-direction: column; }
   .choices .go { margin-top: auto; }
   .choices p { margin-bottom: 24px; }
-  .title { font-size: 40px; font-weight: 600; line-height: 1.1; margin: 4px 0 22px; text-align: center; }
 
-  .steps { display: flex; list-style: none; margin: 22px 0 0; padding: 0; gap: 10px; }
-  .steps li { flex: 1; padding: 12px 14px; border-radius: 10px; background: var(--paper); color: var(--quiet); display: flex; gap: 10px; align-items: center; }
-  .steps b { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--off); color: #fff; font-weight: 600; }
-  .steps .done b { background: var(--sign); }
-  .steps .now { color: var(--ink); font-weight: 600; background: var(--go); }
-  .steps .now b { background: var(--ink); }
+  .steps { display: flex; flex-wrap: wrap; list-style: none; margin: 30px 0 0; padding: 0; gap: 9px 36px; color: var(--dusk); }
+  .steps .done { color: var(--mint); }
+  .steps .now { color: var(--sun); }
+  .steps b { font-weight: 400; margin-right: 9px; }
 
-  .projects { display: grid; gap: 10px; margin-top: 20px; max-height: 380px; overflow: auto; padding: 4px; }
-  .projects button { text-align: left; border: 0; border-radius: 10px; padding: 14px 18px; background: #fff; color: var(--ink); cursor: pointer; }
-  .projects button:hover { background: var(--go); }
-  .projects strong { display: block; font-size: 22px; font-weight: 600; }
-  .projects span { color: var(--quiet); font-size: 15px; overflow-wrap: anywhere; }
+  .projects { display: grid; gap: 9px; margin-top: 24px; max-height: 400px; overflow: auto; }
+  .projects button { text-align: left; border: 0; padding: 15px 18px; background: var(--wall); cursor: pointer; clip-path: var(--step); }
+  .projects button:hover, .projects button:focus-visible { background: var(--sun); color: var(--deep); }
+  .projects strong { display: block; font-weight: 400; font-size: 30px; line-height: 33px; }
+  .projects span { font: 14px/20px "Segoe UI", sans-serif; overflow-wrap: anywhere; opacity: .85; }
 
-  .more { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-  .plain { border: 2px solid var(--ink); background: transparent; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
-  .plain:hover { background: var(--paper); }
-  .sign .plain { border-color: var(--sign-text); margin-top: 18px; }
-  .sign .plain:hover { background: #ffffff26; }
-  details { margin-top: 22px; background: var(--paper); border-radius: 10px; padding: 12px 18px; }
-  summary { cursor: pointer; font-weight: 600; }
-  details ol { padding-left: 22px; margin: 12px 0 4px; display: grid; gap: 12px; }
-  details .plain { display: inline-block; margin-top: 6px; }
-  .note { min-height: 27px; margin-top: 16px; font-weight: 600; white-space: pre-line; }
-  .note.bad { background: #fff; color: #a01616; border-radius: 10px; padding: 12px 16px; }
-  [hidden] { display: none !important; }
-  @media (max-width: 680px) { .choices { grid-template-columns: 1fr; } .steps { flex-direction: column; } .sign h1, .sign h2, .title { font-size: 30px; } }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .more { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 30px; }
+  .plain { border: 0; background: var(--wall); padding: 9px 18px 12px; cursor: pointer; clip-path: var(--step); }
+  .plain:hover { background: #3a4468; }
+  .plain:focus-visible { outline: 3px solid var(--sun); outline-offset: -6px; }
+  .sign .plain { margin-top: 18px; }
+  .note { min-height: 30px; margin-top: 24px; color: var(--mint); white-space: pre-line; overflow-wrap: anywhere; }
+  .note.bad { color: #ffb3a7; }
+  @media (max-width: 919px) { :root { --s: 2px; } .plate b { font-size: 20px; line-height: 21px; } .plate span { font-size: 20px; line-height: 21px; } .choices { grid-template-columns: 1fr 1fr; gap: 30px; margin: 0; } }
+  @media (max-width: 599px) { :root { --s: 1px; } .stage { height: 178px; } .stage canvas { height: 112px; } .plate { top: 114px; width: 50%; } .plate.a { left: 0; } .plate.b { left: 50%; } .choices { grid-template-columns: 1fr; } .title, .sign h1 { font-size: 30px; line-height: 33px; } }
 </style>
 </head>
 <body>
+<div class="stage" id="stage" role="img" aria-label="">
+  <canvas id="city"></canvas>
+  <div class="plate a" id="plateA"><b></b><span></span></div>
+  <div class="plate b" id="plateB"><b></b><span></span></div>
+</div>
 <main>
-  <svg class="stage" id="stage" viewBox="0 0 720 196" role="img" aria-label="">
-    <path class="cable" id="cable" d=""/>
-    <g><rect class="shell" x="20" y="8" width="220" height="134" rx="12"/><rect class="screen" id="screenA" x="30" y="18" width="200" height="114" rx="5"/><path class="shell" d="M112 142h36l8 16h-52z"/><text id="textA" x="130" y="82"></text><text class="who" id="whoA" x="130" y="184"></text></g>
-    <g><rect class="shell" x="480" y="8" width="220" height="134" rx="12"/><rect class="screen" id="screenB" x="490" y="18" width="200" height="114" rx="5"/><path class="shell" d="M572 142h36l8 16h-52z"/><text id="textB" x="590" y="82"></text><text class="who" id="whoB" x="590" y="184"></text></g>
-  </svg>
   <div id="view"></div>
   <p class="note" id="note" role="status"></p>
 </main>
@@ -139,17 +126,104 @@ const go = (label, doing, action) => button('go', label, doing, action);
 const plain = (label, doing, action) => button('plain', label, doing, action);
 const back = () => plain('Back', 'Back', async () => { screen = 'home'; });
 
-function stage(agents) {
-  const [a, b] = agents ?? [];
-  for (const [x, agent, on] of [['A', a, 'on-a'], ['B', b, 'on-b']]) {
-    $('screen' + x).setAttribute('class', 'screen' + (agent?.online ? ' ' + on : ''));
-    $('text' + x).textContent = !agent?.online ? '' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off';
-    $('who' + x).textContent = !agents ? '' : agent ? (agent.me ? 'This PC' : 'The other PC') : 'The other PC';
+// ---- the city, drawn pixel by pixel ----
+
+const H = 112, STREET = 104;
+const dice = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+/** Evening sky, sun and skyline. x runs from the middle, so the window can have any width. */
+function backdrop(g, W) {
+  const px = (c, x, y, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(Math.round(x + W / 2), y, w, h); };
+  const half = W / 2 + 2, sky = ['#34375c', '#4a4470', '#6a5380', '#90658a', '#b97b8b', '#dd9583', '#f5b57c', '#ffd592'];
+  sky.forEach((c, i) => {
+    const y = i * 13;
+    px(c, -half, y, W + 4, 14);
+    if (i) for (let x = -Math.ceil(half); x < half; x++) for (let d = 0; d < 4; d++) if ((x + d * 2) % 4 === 0 || (d > 1 && (x + d) % 2 === 0)) px(c, x, y - 4 + d);
+  });
+  let r = dice(7);
+  for (let i = 0; i < W / 9; i++) px(i % 4 ? '#8d86ad' : '#f8ead8', (r() - 0.5) * W, Math.floor(r() * 28));
+  for (let y = -15; y <= 15; y++) { const w = Math.round(Math.sqrt(240 - y * y)); if (y < 5 || y % 4) px(y < -4 ? '#fff0b8' : '#ffdf7d', 4 - w, 66 + y, w * 2); }
+  r = dice(21);
+  for (let i = 0; i < W / 26; i++) {
+    const x = (r() - 0.5) * W, y = 18 + Math.floor(r() * 36), w = 14 + Math.floor(r() * 34);
+    px(y < 34 ? '#7d6590' : '#d49a96', x, y, w, 2); px(y < 34 ? '#94749a' : '#eab3a0', x + 5, y - 2, w * 0.6, 2); px(y < 34 ? '#7d6590' : '#d49a96', x - 6, y + 2, w * 0.8);
   }
-  const on = !!(a?.online && b?.online);
-  $('cable').setAttribute('class', on ? 'cable on' : 'cable');
-  $('cable').setAttribute('d', on ? 'M240 104C310 104 300 166 360 166S410 104 480 104' : 'M240 104C290 104 280 172 326 172M394 172C440 172 430 104 480 104');
-  $('stage').setAttribute('aria-label', agents ? agents.map((x) => `${x.me ? 'This PC' : 'The other PC'}: ${x.online ? 'on' : 'off'}, Claude ${x.state}`).join('. ') : 'Two PCs that are not connected yet');
+  for (const [color, lit, low, spread, seed, share] of [['#a2748c', '#a2748c', 30, 22, 5, 0], ['#6b5679', '#f7bd84', 22, 26, 11, 0.12], ['#3f3d5e', '#ffd07a', 10, 26, 3, 0.2]]) {
+    r = dice(seed);
+    for (let x = -half - 8; x < half;) {
+      const w = 9 + Math.floor(r() * 16), h = low + Math.floor(r() * spread) - (Math.abs(x + w / 2) < 26 ? low * 0.45 : 0) | 0, y = STREET - h;
+      px(color, x, y, w, h);
+      if (r() < 0.4) px(color, x + 3, y - 3, w - 6, 3);
+      if (r() < 0.3) px(color, x + (w >> 1), y - 9, 1, 9);
+      for (let wy = y + 3; wy < STREET - 3; wy += 4) for (let wx = x + 2; wx < x + w - 2; wx += 3) if (r() < share) px(lit, wx, wy, 1, 2);
+      x += w + (r() < 0.3 ? 2 : 0);
+    }
+  }
+  // one tower that everybody can recognise the city by
+  px('#3f3d5e', -38, 40, 15, 64); px('#3f3d5e', -36, 34, 11, 6); px('#3f3d5e', -31, 20, 1, 14); px('#ff6f61', -31, 19);
+  for (let y = 46; y < 98; y += 5) px('#ffd07a', -35, y, y % 10 ? 9 : 5);
+  px('#151929', -half, STREET, W + 4, H - STREET);
+  px('#39405f', -half, STREET, W + 4);
+}
+
+/** The apartment houses of the two PCs. Lights tell who is home. */
+function houses(g, W, agents, t) {
+  const px = (c, x, y, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(Math.round(x + W / 2), y, w, h); };
+  [[-150, agents?.[0], '#74c7ff', '#2f5f86'], [50, agents?.[1], '#ff9d62', '#8a4a3c']].forEach(([x, agent, glow, room], i) => {
+    px('#262d47', x, 27, 100, 78); px('#1d2339', i ? x + 88 : x, 27, 12, 78); px('#39405f', x - 2, 25, 104, 3);
+    for (let y = 33; y < 77; y += 6) for (let k = 0; k < 4; k++) px('#1f263d', x + 14 + ((k * 23 + y * 7) % 74), y, 5);
+    if (i) { px('#262d47', x + 62, 12, 20, 11); px('#1d2339', x + 64, 23, 2, 3); px('#1d2339', x + 78, 23, 2, 3); px('#39405f', x + 60, 10, 24, 2); } // water tank
+    else { px('#262d47', x + 16, 17, 16, 8); px('#39405f', x + 16, 17, 16); px('#1d2339', x + 19, 20, 10, 3); px('#1d2339', x + 52, 8, 1, 17); px('#1d2339', x + 48, 11, 9); px('#1d2339', x + 50, 14, 5); }
+    const on = agent?.online, claude = on && agent.state !== 'offline', wx = x + 22;
+    px('#0e1120', wx - 2, 34, 60, 40); px('#39405f', wx - 4, 74, 64, 2);
+    px(on ? room : '#171c30', wx, 36, 56, 36);
+    if (on) {
+      px('#ffe9b0', wx + 6, 36, 8, 2); px('#ffcf4a', wx + 5, 38, 10); // lamp
+      px('#0e1120', wx, 62, 56, 2); px('#0e1120', wx + 5, 64, 2, 8); px('#0e1120', wx + 49, 64, 2, 8);
+      px('#0e1120', wx + 24, 45, 26, 16); px('#0e1120', wx + 35, 61, 5, 1); // monitor
+      px(claude ? glow : '#20263c', wx + 26, 47, 22, 12);
+      if (claude && agent.state === 'working') for (let k = 0; k < 4; k++) { const row = (k + Math.floor(t / 3)) % 7; px('#0e1120', wx + 28 + (row % 3) * 2, 48 + k * 3, 6 + (row * 5) % 11); }
+      if (claude && agent.state !== 'working') { px('#0e1120', wx + 32, 51, 2, 3); px('#0e1120', wx + 40, 51, 2, 3); px('#0e1120', wx + 33, 56, 8); }
+      px('#0e1120', wx + 11, 47, 9, 9); px('#0e1120', wx + 9, 57, 13, 15); // the person
+      if (claude) { px(glow, wx + 19, 49, 1, 5); px(glow, wx + 21, 59, 1, 5); }
+    } else { px('#232a44', wx + 4, 40, 10, 2); px('#0e1120', wx + 28, 36, 1, 36); }
+  });
+  const on = agents?.[0]?.online && agents?.[1]?.online;
+  const rope = (x) => 26 + Math.round(16 * (1 - (x / 50) ** 2));
+  if (on) {
+    for (let x = -50; x < 50; x++) { const y = rope(x), next = rope(x + 1); px('#0e1120', x, Math.min(y, next), 1, Math.abs(next - y) + 1); }
+    for (const [dir, c] of [[1, '#74c7ff'], [-1, '#ff9d62']]) for (let k = 0; k < 3; k++) { const x = dir * (((t * 2 + k * 33) % 100) - 50); px(c, x, rope(x) - 1, 2, 2); }
+  } else for (const d of [-1, 1]) { px('#0e1120', d > 0 ? 47 : -50, 26, 3); px('#0e1120', d * 47, 27, 1, 20); px('#0e1120', d * 47 - 1, 47, 3, 3); }
+}
+
+let shownAgents = null, still = null, ticks = 0;
+function draw() {
+  const canvas = $('city'), scale = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--s'));
+  const W = Math.ceil(innerWidth / scale / 2) * 2;
+  if (still?.width !== W) {
+    still = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    backdrop(still.getContext('2d'), W);
+    Object.assign(canvas, { width: W, height: H });
+  }
+  canvas.style.width = `${W * scale}px`;
+  const g = canvas.getContext('2d');
+  g.drawImage(still, 0, 0);
+  houses(g, W, shownAgents, ticks);
+}
+addEventListener('resize', draw);
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { ticks++; if (shownAgents?.some((a) => a.online)) draw(); }, 120);
+
+function stage(agents) {
+  // The PC with the game always lives on the left, on both screens.
+  shownAgents = agents;
+  for (const [i, id] of [[0, 'plateA'], [1, 'plateB']]) {
+    const agent = agents?.[i], plate = $(id);
+    plate.classList.toggle('on', !!agent?.online);
+    plate.children[0].textContent = !agents ? '' : agent?.me ? 'You' : 'Friend';
+    plate.children[1].textContent = !agents ? '' : !agent?.online ? 'Not here yet' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off';
+  }
+  $('stage').setAttribute('aria-label', agents ? agents.map((x) => `${x.me ? 'Your PC' : 'Your friend\'s PC'}: ${x.online ? 'on' : 'off'}, Claude ${x.state}`).join('. ') : 'A city at sunset with two apartments that are not connected yet');
+  draw();
 }
 
 const views = {
@@ -158,9 +232,9 @@ const views = {
     go('Install Git', 'Installing', () => call('install_git')))],
 
   home: () => [el('h1', { className: 'title', textContent: 'Is the game on this PC?' }), el('div', { className: 'choices' },
-    el('section', { className: 'sign' }, el('h2', { textContent: 'Yes, it is here' }), el('p', { textContent: 'Do this first. You get a code for the other PC.' }),
+    el('section', { className: 'sign' }, el('h2', { textContent: 'Yes, it is here' }), el('p', { textContent: 'Do this first. You get a code for your friend.' }),
       go('Start a team', 'Start a team', async () => { screen = 'pick'; })),
-    el('section', { className: 'sign' }, el('h2', { textContent: 'No, I have a code' }), el('p', { textContent: 'Paste the code from the PC with the game. The game is copied to this PC.' }),
+    el('section', { className: 'sign' }, el('h2', { textContent: 'No, I have a code' }), el('p', { textContent: 'Paste the code from your friend. The game is copied to this PC.' }),
       go('Join a team', 'Join a team', async () => { screen = 'join'; })))],
 
   pick: () => {
@@ -176,8 +250,8 @@ const views = {
   },
 
   join: () => {
-    const code = el('textarea', { className: 'field code', rows: 3, placeholder: 'Paste the code here', 'aria-label': 'Code from the other PC', spellcheck: false });
-    return [el('section', { className: 'sign' }, el('h1', { textContent: 'Paste the code' }), el('p', { textContent: 'It is on the other PC, in Claude Team Create. It starts with ct1_' }), code,
+    const code = el('textarea', { className: 'field code', rows: 3, placeholder: 'Paste the code here', 'aria-label': 'Code from your friend', spellcheck: false });
+    return [el('section', { className: 'sign' }, el('h1', { textContent: 'Paste the code' }), el('p', { textContent: 'Your friend finds it in Claude Team Create. It starts with ct1_' }), code,
       go('Next', 'Checking', async () => { join = { ...await call('plan_join', { code: code.value }), code: code.value }; screen = 'join_where'; })),
       el('div', { className: 'more' }, back())];
   },
@@ -192,12 +266,12 @@ const views = {
       ? { ...state.guide, title: 'Install Claude Code first', text: 'A page opens that shows how. This step moves on by itself when it is installed.' } : state.guide;
     const sign = el('section', { className: 'sign' }, el('h1', { textContent: g.title }), el('p', { textContent: g.text }));
     if (g.id === 'invite') {
-      const box = el('textarea', { className: 'field code', rows: 3, readOnly: true, 'aria-label': 'Code for the other PC' });
+      const box = el('textarea', { className: 'field code', rows: 3, readOnly: true, 'aria-label': 'Code for your friend' });
       call('invite').then(({ code }) => { box.value = code; }).catch((e) => note(e.message, true));
       box.onfocus = () => box.select();
-      sign.append(box, go(g.button, 'Copying', async () => { await navigator.clipboard.writeText(box.value); note('Copied. Send it to the other PC, only to someone you trust.'); }),
-        el('p', { textContent: 'Is this app not on the other PC yet? Send it this copy, unzip it there and open "Claude Team Create".' }),
-        plain('Make a copy of this app', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file to the other PC.'); }));
+      sign.append(box, go(g.button, 'Copying', async () => { await navigator.clipboard.writeText(box.value); note('Copied. Send it to your friend. Whoever has the code can change your game.'); }),
+        el('p', { textContent: 'Does your friend not have this app yet? Send this copy too. They unzip it and open "Claude Team Create".' }),
+        plain('Make a copy of this app', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file to your friend.'); }));
     }
     if (g.id === 'claude') {
       sign.append(state.claude ? go(g.button, 'Opening', async () => { await call('start_claude'); note('Look for the new window. This page moves on when Claude is ready.'); await new Promise((r) => setTimeout(r, 4000)); })
@@ -209,10 +283,7 @@ const views = {
     }
     const now = g.steps.findIndex((s) => !s.done);
     const steps = el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label)));
-    const help = g.id === 'invite' && el('details', {}, el('summary', { textContent: 'The other PC does not connect' }), el('ol', {},
-      el('li', {}, 'Windows may be blocking it. This lets PCs on your own network in. Windows asks for permission. ', el('br'), plain('Allow it in Windows', 'Waiting for Windows', async () => { await call('firewall'); note('Allowed. Try the code again.'); })),
-      el('li', {}, 'Are the PCs in different houses? Install Tailscale on both and sign in to the same account. Then copy the code again. ', el('br'), plain('Get Tailscale', 'Opening', () => call('link', { to: 'tailscale' })))));
-    return [sign, steps, help, el('div', { className: 'more' },
+    return [sign, steps, el('div', { className: 'more' },
       plain('Open Godot', 'Opening', async () => { await call('open_godot'); note('Godot is opening. Your team is on the Team screen, at the top.'); }),
       plain('Use another game', 'Closing', async () => { await call('leave'); screen = 'home'; }))];
   },

@@ -24,7 +24,8 @@ const server = http.createServer(async (req, res) => {
   const body = JSON.parse(raw);
   const main = body.tools?.some((t) => t.name === 'Edit');
   if (main) seen[who].push(JSON.stringify(body.messages));
-  const next = main ? script[who].shift() ?? 'Done.' : 'ok';
+  let next = main ? script[who].shift() ?? 'Done.' : 'ok';
+  if (typeof next === 'function') next = next(seen[who].at(-1));
   const block = typeof next === 'string' ? { type: 'text', text: '' } : { type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2)}`, name: next[0], input: {} };
   const delta = typeof next === 'string' ? { type: 'text_delta', text: next } : { type: 'input_json_delta', partial_json: JSON.stringify(next[1]) };
   const events = [
@@ -59,10 +60,12 @@ try {
   fs.writeFileSync(path.join(A, 'project.godot'), 'config_version=5\n');
   fs.writeFileSync(path.join(A, 'locked.gd'), 'extends Node\n');
   const config = await setup(A, { role: 'host', port: 48400 + Math.floor(Math.random() * 1000) });
+  const cfgA = path.join(A, '.claude-team', 'config.json');
+  fs.writeFileSync(cfgA, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgA, 'utf8')), relays: [] })); // stay on this PC
   da = await ensure(A);
   await setup(B, { role: 'join', code: encodeCode(config, A) });
   const cfgB = path.join(B, '.claude-team', 'config.json');
-  fs.writeFileSync(cfgB, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgB, 'utf8')), maxAutoWakes: 1 }));
+  fs.writeFileSync(cfgB, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgB, 'utf8')), maxAutoWakes: 2, relays: [] }));
   db = await ensure(B);
   await until(() => fs.existsSync(path.join(B, 'locked.gd')), 'B received the project');
   await da.call('claim_files', { paths: ['locked.gd'], reason: 'reworking it' });
@@ -75,11 +78,16 @@ try {
   assert.equal(fs.readFileSync(path.join(B, 'locked.gd'), 'utf8'), 'extends Node\n');
   await until(() => pb.log.includes('"type":"result"'), 'Claude B finished its turn and is idle');
 
-  script.b = [['Read', { file_path: path.join(B, 'boss.gd') }], ['Edit', { file_path: path.join(B, 'boss.gd'), old_string: '100', new_string: '250' }], [`${T}send_message`, { text: 'boss health raised to 250' }], 'Reviewed.'];
-  script.a = [[`${T}team_status`, {}], ['Write', { file_path: path.join(A, 'boss.gd'), content: 'extends Node2D\n\nvar health := 100\n' }], [`${T}release_files`, {}], [`${T}send_message`, { to: 'claude-b', text: 'boss.gd is ready, please balance it' }], 'Waiting for B.'];
+  const boss = ['Write', { file_path: path.join(A, 'boss.gd'), content: 'extends Node2D\n\nvar health := 100\n' }];
+  script.b = [(s) => [`${T}agree_plan`, { id: /with id \\+"(p\d+)/.exec(s)[1] }], 'Agreed.', ['Read', { file_path: path.join(B, 'boss.gd') }], ['Edit', { file_path: path.join(B, 'boss.gd'), old_string: '100', new_string: '250' }], [`${T}send_message`, { text: 'boss health raised to 250' }], 'Reviewed.'];
+  script.a = [[`${T}team_status`, {}], boss, [`${T}propose_plan`, { plan: 'A builds the boss, B balances it', tasks: [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd'] }] }],
+    [`${T}wait_for_updates`, { seconds: 60 }], [`${T}accept_task`, { id: 1 }], boss, [`${T}release_files`, {}], [`${T}send_message`, { to: 'claude-b', text: 'boss.gd is ready, please balance it' }], 'Waiting for B.'];
   pa = claude('a', A);
   pa.say('make a boss');
   await until(() => seen.a.some((m) => m.includes('File ownership')), 'Claude A uses the MCP tools');
+  await until(() => seen.a.some((m) => m.includes('boss.gd was not changed')), 'Claude A may not build before there is a plan');
+  await until(() => seen.b.some((m) => m.includes('The user of claude-a wrote: make a boss')), 'Claude B heard what A\'s user asked for');
+  await until(() => seen.a.some((m) => m.includes('is agreed')), 'both agreed on the plan');
   await until(() => seen.b.some((m) => m.includes('boss.gd is ready, please balance it')), 'A\'s message woke the idle Claude B');
   await until(() => fs.readFileSync(path.join(A, 'boss.gd'), 'utf8').includes('250'), 'Claude B edited the script Claude A wrote, and A\'s disk has the edit');
   await until(() => seen.a.some((m) => m.includes('boss health raised to 250')), 'B\'s answer reached Claude A');

@@ -58,7 +58,7 @@ func _on_action(id: String, text: String) -> void:
 			_link.ask("invite", {}, func(r: Dictionary) -> void:
 				if r.has("code"):
 					DisplayServer.clipboard_set(r["code"])
-				_panel.show_note(r.get("error", "Copied. Send it to the other PC, only to someone you trust.")))
+				_panel.show_note(r.get("error", "Copied. Send it to your friend. Whoever has the code can change your game.")))
 		"claude":
 			_link.ask("start_claude", {}, func(r: Dictionary) -> void:
 				_panel.show_note(r.get("error", "Look for the new window. This moves on when Claude is ready.")))

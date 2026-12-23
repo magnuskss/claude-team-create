@@ -6,10 +6,16 @@ signal action_requested(id: String, text: String)
 signal open_requested(path: String)
 
 const COLUMNS := {"planned": "Planned", "in_progress": "In progress", "blocked": "Blocked", "completed": "Completed"}
-const SIGN := Color("00583a")
-const GO := Color("ffc928")
-const INK := Color("10243a")
-const AGENT_HUES: Array[float] = [0.58, 0.08, 0.36, 0.83, 0.48, 0.95]
+const ART := "res://addons/claude_team/art/"
+const DEEP := Color("0e1120")
+const STREET := Color("151929")
+const WALL := Color("262d47")
+const CREAM := Color("f8ead8")
+const DUSK := Color("bcabc2")
+const SUN := Color("ffcf4a")
+const MINT := Color("8fe0b0")
+const CORAL := Color("ff8a7d")
+const AGENTS: Array[Color] = [Color("74c7ff"), Color("ff9d62"), Color("8fe0b0"), Color("f3a0c8")]
 
 var _title: Label
 var _text: Label
@@ -27,6 +33,8 @@ var _messages: RichTextLabel
 var _changes: Tree
 var _owned: Tree
 var _names: Array[String] = []
+var _me := ""
+var _pixel: FontFile
 var _shown := {}
 var _scale := 1.0
 
@@ -38,12 +46,14 @@ func _init() -> void:
 
 func _ready() -> void:
 	_scale = EditorInterface.get_editor_scale()
-	add_theme_stylebox_override(&"panel", _box(_color(&"dark_color_1"), 12))
+	_pixel = _load_font()
+	theme = _night_theme()
+	add_theme_stylebox_override(&"panel", _box(STREET, 12))
 	var page := _vbox(10)
 	add_child(page)
 
 	page.add_child(_sign())
-	_steps = _hbox(8)
+	_steps = _hbox(32)
 	page.add_child(_steps)
 
 	_warning = _label("", &"warning")
@@ -94,6 +104,7 @@ func show_state(state: Dictionary) -> void:
 		return
 	_names.assign(state["agents"].map(func(a: Dictionary) -> String: return a["name"]))
 	_names.sort()
+	_me = state["me"]
 	# Rebuild only what changed, so scrolling and selections survive updates.
 	if _differs(state, "agents"):
 		_fill_agents(state["agents"])
@@ -133,20 +144,20 @@ func _fill_agents(agents: Array) -> void:
 		var tint := _agent_color(agent["name"])
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override(&"panel", _box(_color(&"base_color"), 10))
+		card.add_theme_stylebox_override(&"panel", _box(WALL, 10))
 		var rows := _vbox(4)
 		card.add_child(rows)
 		var head := _hbox(8)
 		rows.add_child(head)
 		var working: bool = agent["state"] == "working"
-		var state_text: String = {"working": "Working", "idle": "Idle"}.get(agent["state"], "No Claude session")
-		var title := _label(agent["name"] + (" (this PC)" if agent.get("me", false) else ""), &"bold")
+		var state_text: String = {"working": "Working", "idle": "Idle"}.get(agent["state"], "Claude is off")
+		var title := _label(_who(agent["name"]), &"bold")
 		title.add_theme_color_override(&"font_color", tint)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(title)
-		var badge := _label(state_text if agent.get("online", false) else "Offline", &"" if working else &"dim")
+		var badge := _label(state_text if agent.get("online", false) else "Not here", &"" if working else &"dim")
 		if working:
-			badge.add_theme_color_override(&"font_color", _color(&"success_color"))
+			badge.add_theme_color_override(&"font_color", MINT)
 		head.add_child(badge)
 		var tasks: Array = agent["tasks"]
 		var doing: String = agent.get("activity", "")
@@ -181,13 +192,13 @@ func _fill_tasks(tasks: Array) -> void:
 
 func _task_card(task: Dictionary) -> Control:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override(&"panel", _box(_color(&"base_color"), 8))
+	card.add_theme_stylebox_override(&"panel", _box(WALL, 8))
 	var rows := _vbox(2)
 	card.add_child(rows)
 	var title := _label("#%d %s" % [task["id"], task["title"]], &"")
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(title)
-	var who := _label(str(task["assignee"]) if task["assignee"] else "Unassigned", &"dim")
+	var who := _label(_who(task["assignee"]) if task["assignee"] else "Free to take", &"dim")
 	if task["assignee"]:
 		who.add_theme_color_override(&"font_color", _agent_color(task["assignee"]))
 	rows.add_child(who)
@@ -209,11 +220,11 @@ func _fill_messages(messages: Array) -> void:
 	for m: Dictionary in messages:
 		_messages.push_color(_agent_color(m["from"]))
 		_messages.push_bold()
-		_messages.add_text(m["from"])
+		_messages.add_text(_who(m["from"]))
 		_messages.pop()
 		_messages.pop()
-		_messages.push_color(_color(&"font_disabled_color"))
-		_messages.add_text("  to %s  %s\n" % [m["to"], _clock(m["at"])])
+		_messages.push_color(DUSK)
+		_messages.add_text("  %s\n" % _clock(m["at"]))
 		_messages.pop()
 		# add_text never interprets BBCode, so message content cannot restyle the panel.
 		_messages.add_text(str(m["text"]) + "\n\n")
@@ -227,7 +238,7 @@ func _fill_changes(changes: Array) -> void:
 	for c: Dictionary in changes:
 		var item := _changes.create_item(root)
 		_file_cell(item, c["path"])
-		item.set_text(1, c["by"])
+		item.set_text(1, _who(c["by"], true))
 		item.set_custom_color(1, _agent_color(c["by"]))
 		item.set_text(2, _ago(c["at"]) if c["how"] == "edit" else "%s, %s" % [_ago(c["at"]), c["how"]])
 
@@ -239,14 +250,14 @@ func _fill_owned(claims: Array, conflicts: Array) -> void:
 		var item := _owned.create_item(root)
 		_file_cell(item, c["path"])
 		item.set_text(1, "Conflict")
-		item.set_text(2, "%s combines both" % c["by"])
-		item.set_tooltip_text(2, "%s's edit overlapped %s's. %s was asked to combine them." % [c["by"], c["other"], c["by"]])
+		item.set_text(2, "%s combines both" % _who(c["by"]))
+		item.set_tooltip_text(2, "%s's edit overlapped %s's. %s was asked to combine them." % [_who(c["by"]), _who(c["other"]), _who(c["by"])])
 		for i in 3:
-			item.set_custom_color(i, _color(&"error_color"))
+			item.set_custom_color(i, CORAL)
 	for c: Dictionary in claims:
 		var item := _owned.create_item(root)
 		_file_cell(item, c["path"])
-		item.set_text(1, c["by"])
+		item.set_text(1, _who(c["by"], true))
 		item.set_custom_color(1, _agent_color(c["by"]))
 		item.set_text(2, c["reason"])
 		item.set_tooltip_text(2, c["reason"])
@@ -256,24 +267,34 @@ func _fill_owned(claims: Array, conflicts: Array) -> void:
 
 func _sign() -> Control:
 	var box := PanelContainer.new()
-	var style := _box(SIGN, 20)
-	style.set_corner_radius_all(int(10 * _scale))
-	style.set_border_width_all(int(3 * _scale))
-	style.border_color = Color.WHITE
-	box.add_theme_stylebox_override(&"panel", style)
+	box.clip_contents = true
+	box.add_theme_stylebox_override(&"panel", _box(DEEP, 0))
+	var city := TextureRect.new()
+	city.texture = ImageTexture.create_from_image(_load_city())
+	city.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	city.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	city.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	box.add_child(city)
+	var edge := MarginContainer.new()
+	for side: StringName in [&"margin_left", &"margin_top", &"margin_right", &"margin_bottom"]:
+		edge.add_theme_constant_override(side, int(18 * _scale))
+	box.add_child(edge)
 	var row := _hbox(24)
-	box.add_child(row)
-	var words := _vbox(4)
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edge.add_child(row)
+	var plate := PanelContainer.new() # keeps the words readable in front of the city
+	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plate.size_flags_stretch_ratio = 2.0
+	plate.add_theme_stylebox_override(&"panel", _box(DEEP, 16))
+	row.add_child(plate)
+	var words := _vbox(8)
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(words)
+	plate.add_child(words)
 	_title = _label("Looking for your team", &"bold")
-	_title.add_theme_font_size_override(&"font_size", int(26 * _scale))
-	_title.add_theme_color_override(&"font_color", Color.WHITE)
+	_title.add_theme_font_size_override(&"font_size", _px(30))
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.add_child(_title)
 	_text = _label("", &"")
-	_text.add_theme_color_override(&"font_color", Color("cdeadd"))
+	_text.add_theme_color_override(&"font_color", DUSK)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.add_child(_text)
 	_field = LineEdit.new()
@@ -281,20 +302,24 @@ func _sign() -> Control:
 	_field.text_submitted.connect(func(_t: String) -> void: _press())
 	words.add_child(_field)
 	_note = _label("", &"bold")
-	_note.add_theme_color_override(&"font_color", GO)
+	_note.add_theme_color_override(&"font_color", MINT)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.visible = false
 	words.add_child(_note)
 	_go = Button.new()
 	_go.visible = false
-	_go.custom_minimum_size = Vector2(220, 64) * _scale
+	_go.custom_minimum_size = Vector2(230, 70) * _scale
+	_go.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_go.add_theme_font_override(&"font", _theme_font(&"bold"))
-	_go.add_theme_font_size_override(&"font_size", int(20 * _scale))
+	_go.add_theme_font_override(&"font", _pixel)
+	_go.add_theme_font_size_override(&"font_size", _px(20))
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
-		_go.add_theme_stylebox_override(state, _box(GO.lightened(0.25) if state == &"hover" else GO, 14))
+		var face := _box(SUN.lightened(0.35) if state == &"hover" else SUN, 14)
+		face.border_color = Color("cf7f2c")
+		face.border_width_bottom = int((3 if state == &"pressed" else 6) * _scale)
+		_go.add_theme_stylebox_override(state, face)
 	for color: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
-		_go.add_theme_color_override(color, INK)
+		_go.add_theme_color_override(color, DEEP)
 	_go.pressed.connect(_press)
 	row.add_child(_go)
 	return box
@@ -326,16 +351,9 @@ func _show_guide(guide: Dictionary) -> void:
 		var done: bool = steps[i]["done"]
 		var current := now and not done
 		now = now and done
-		var chip := PanelContainer.new()
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.add_theme_stylebox_override(&"panel", _box(GO if current else _color(&"base_color"), 8))
 		var label := _label("%s  %s" % ["\u2713" if done else str(i + 1), steps[i]["label"]], &"bold")
-		if current:
-			label.add_theme_color_override(&"font_color", INK)
-		elif done:
-			label.add_theme_color_override(&"font_color", _color(&"success_color"))
-		chip.add_child(label)
-		_steps.add_child(chip)
+		label.add_theme_color_override(&"font_color", SUN if current else MINT if done else DUSK)
+		_steps.add_child(label)
 
 
 # ---- building blocks ----
@@ -356,7 +374,7 @@ func _section(title: String, content: Control, ratio: float) -> PanelContainer:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_stretch_ratio = ratio
 	box.custom_minimum_size = Vector2(0, 120) * _scale
-	box.add_theme_stylebox_override(&"panel", _box(_color(&"dark_color_2"), 8))
+	box.add_theme_stylebox_override(&"panel", _box(DEEP, 10))
 	var rows := _vbox(6)
 	box.add_child(rows)
 	rows.add_child(_label(title, &"bold"))
@@ -391,11 +409,12 @@ func _label(text: String, style: StringName) -> Label:
 	label.text = text
 	match style:
 		&"bold":
-			label.add_theme_font_override(&"font", _theme_font(&"bold"))
+			label.add_theme_font_override(&"font", _pixel)
+			label.add_theme_font_size_override(&"font_size", _px(20))
 		&"dim":
-			label.add_theme_color_override(&"font_color", _color(&"font_disabled_color"))
+			label.add_theme_color_override(&"font_color", DUSK)
 		&"warning":
-			label.add_theme_color_override(&"font_color", _color(&"warning_color"))
+			label.add_theme_color_override(&"font_color", SUN)
 	return label
 
 
@@ -414,25 +433,72 @@ func _hbox(gap: int) -> HBoxContainer:
 func _box(color: Color, margin: int) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = color
-	box.set_corner_radius_all(int(4 * _scale))
 	box.set_content_margin_all(margin * _scale)
 	return box
 
 
-func _theme_font(font: StringName) -> Font:
-	return EditorInterface.get_editor_theme().get_font(font, &"EditorFonts")
+## The Team screen brings its own evening colours, whatever editor theme is in use.
+func _night_theme() -> Theme:
+	var night := Theme.new()
+	night.set_color(&"font_color", &"Label", CREAM)
+	night.set_color(&"default_color", &"RichTextLabel", CREAM)
+	night.set_font(&"bold_font", &"RichTextLabel", EditorInterface.get_editor_theme().get_font(&"bold", &"EditorFonts"))
+	for state: StringName in [&"normal", &"focus"]:
+		night.set_stylebox(state, &"RichTextLabel", StyleBoxEmpty.new())
+	night.set_color(&"font_color", &"Tree", CREAM)
+	night.set_color(&"title_button_color", &"Tree", DUSK)
+	night.set_stylebox(&"panel", &"Tree", StyleBoxEmpty.new())
+	for state: StringName in [&"title_button_normal", &"title_button_hover", &"title_button_pressed"]:
+		night.set_stylebox(state, &"Tree", _box(DEEP, 4))
+	for state: StringName in [&"selected", &"selected_focus", &"hovered", &"hovered_selected", &"hovered_selected_focus"]:
+		night.set_stylebox(state, &"Tree", _box(WALL, 0))
+	for state: StringName in [&"font_selected_color", &"font_hovered_color", &"font_hovered_selected_color"]:
+		night.set_color(state, &"Tree", CREAM)
+	night.set_color(&"font_color", &"LineEdit", CREAM)
+	night.set_color(&"font_placeholder_color", &"LineEdit", DUSK)
+	night.set_color(&"caret_color", &"LineEdit", SUN)
+	night.set_stylebox(&"normal", &"LineEdit", _box(WALL, 10))
+	var focus := _box(Color.TRANSPARENT, 10)
+	focus.set_border_width_all(int(2 * _scale))
+	focus.border_color = SUN
+	focus.draw_center = false
+	night.set_stylebox(&"focus", &"LineEdit", focus)
+	return night
 
 
-func _color(color: StringName) -> Color:
-	return EditorInterface.get_editor_theme().get_color(color, &"Editor")
+# The art folder has a .gdignore, so nothing of it lands in the game. Hence no load().
+func _load_font() -> FontFile:
+	var font := FontFile.new()
+	font.data = FileAccess.get_file_as_bytes(ART + "pixel.ttf")
+	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	font.hinting = TextServer.HINTING_NONE
+	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	font.fallbacks = [EditorInterface.get_editor_theme().get_font(&"main", &"EditorFonts")]
+	return font
+
+
+func _load_city() -> Image:
+	var city := Image.new()
+	city.load_png_from_buffer(FileAccess.get_file_as_bytes(ART + "city.png"))
+	return city
+
+
+## The pixel font is only sharp at multiples of ten.
+func _px(size: int) -> int:
+	return 10 * maxi(1, roundi(size * _scale / 10.0))
+
+
+func _who(agent: String, short := false) -> String:
+	if agent == _me:
+		return "You" if short else "Your Claude"
+	if agent in _names and _names.size() == 2:
+		return "Friend" if short else "Friend's Claude"
+	return "Team" if agent == "team" else agent
 
 
 func _agent_color(agent: String) -> Color:
 	var i := _names.find(agent)
-	if i == -1:
-		return _color(&"font_color")
-	var dark := _color(&"base_color").get_luminance() < 0.5
-	return Color.from_hsv(AGENT_HUES[i % AGENT_HUES.size()], 0.5 if dark else 0.8, 0.95 if dark else 0.55)
+	return DUSK if i == -1 else AGENTS[i % AGENTS.size()]
 
 
 static func _clear(box: Container) -> void:

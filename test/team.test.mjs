@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -46,7 +47,7 @@ class PC {
 
 let nextPort = 47900 + Math.floor(Math.random() * 500);
 async function pair(files = {}) {
-  const net = { secret: randomBytes(32).toString('hex'), port: nextPort++ };
+  const net = { secret: randomBytes(32).toString('hex'), port: nextPort++, relays: [] };
   const a = new PC('claude-a', { ...net, role: 'host' }), b = new PC('claude-b', { ...net, role: 'join', hosts: ['127.0.0.1'] });
   a.write('project.godot', 'config_version=5\n');
   a.write('.gitignore', '.godot/\nsecret.txt\n');
@@ -183,6 +184,92 @@ test('ownership, messages, tasks and reviews', async () => {
   await until(() => a.d.view.tasks[2].verdict === 'changes_requested', 'verdict');
 });
 
+test('both Claudes hear every idea and agree on one plan before anyone edits', async () => {
+  const { a, b } = await pair();
+  const file = (pc, f) => path.join(pc.root, f);
+  assert.equal((await a.hook('prompt', { prompt: 'make a jumping player' })).text, '', 'alone: no plan needed');
+  assert.deepEqual(await a.hook('pre', { file: file(a, 'solo.gd') }), {});
+  for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
+  await until(() => [a, b].every((pc) => ['claude-a', 'claude-b'].every((n) => pc.d.presence[n]?.state !== 'offline')), 'both here');
+
+  assert.match((await a.hook('prompt', { prompt: 'add a boss with lasers' })).text, /claude-b now also knows/);
+  await b.hook('prompt', { prompt: 'the city should be rainy' });
+  assert.match((await b.hook('post')).text ?? '', /^$|boss with lasers/);
+  await a.hook('prompt', { prompt: 'yes' });
+  assert.equal(a.d.view.ideas['claude-a'].length, 1, 'a short answer is not an idea');
+  for (const pc of [a, b]) assert.match((await pc.hook('pre', { file: file(pc, 'boss.gd') })).deny, /propose_plan/);
+
+  const tasks = [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd'] }, { title: 'Rain', assignee: 'claude-b', files: ['rain.gd'] }];
+  await assert.rejects(a.tool('propose_plan', { plan: 'x', tasks: [tasks[0], { ...tasks[1], files: ['BOSS.gd'] }] }), /both claude-a and claude-b/);
+  await a.hook('stop'); await b.hook('stop');
+  const woken = b.hook('idle');
+  assert.match(await a.tool('propose_plan', { plan: 'Boss first', tasks }), /sent to claude-b/);
+  assert.match((await woken).text, /Proposed plan p\d+[^]*Rain \(claude-b; rain\.gd\)/);
+  assert.match((await a.hook('pre', { file: file(a, 'boss.gd') })).deny, /still waits for claude-b/);
+  const first = b.d.view.plan.id;
+  await assert.rejects(b.tool('propose_plan', { plan: 'mine', tasks }), /already proposed/);
+  await b.tool('propose_plan', { plan: 'Rain makes the lasers hiss', tasks, replaces: first });
+  await assert.rejects(a.tool('agree_plan', { id: first }), /replaced by/);
+  await until(() => a.d.view.plan.by === 'claude-b', 'better plan');
+  assert.match(await a.tool('agree_plan', { id: a.d.view.plan.id }), /on the board/);
+  await until(() => [a, b].every((pc) => !pc.d.view.plan && pc.d.view.tasks[2]), 'tasks made');
+  assert.deepEqual(Object.values(b.d.view.tasks).map((t) => t.assignee), ['claude-a', 'claude-b']);
+  await a.tool('accept_task', { id: 1 });
+  assert.deepEqual(await a.hook('pre', { file: file(a, 'boss.gd') }), {});
+  assert.match((await b.hook('pre', { file: file(b, 'boss.gd') })).deny, /owned by claude-a/);
+
+  // a new idea does not stop work already accepted, only new files
+  await a.hook('prompt', { prompt: 'also add some music' });
+  assert.deepEqual(await a.hook('pre', { file: file(a, 'boss.gd') }), {});
+  assert.match((await a.hook('pre', { file: file(a, 'music.gd') })).deny, /propose_plan/);
+  await a.tool('propose_plan', { plan: 'music', tasks: [{ title: 'Music', assignee: 'claude-a', files: ['music.gd'] }] });
+  await b.stop(); // a teammate who leaves does not hold the plan up
+  await until(() => !a.d.view.plan && a.d.view.tasks[3], 'settled without B');
+});
+
+test('PCs on different networks meet through a lossy, nosy relay', async () => {
+  const seen = [], socks = new Map();
+  let lose = 0;
+  const relay = net.createServer((s) => { // just enough MQTT, and it loses every 9th packet
+    let buf = Buffer.alloc(0);
+    s.on('error', () => {}); s.on('close', () => socks.delete(s));
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        let n = 0, i = 1, shift = 0, c;
+        do { if (i >= buf.length) return; c = buf[i++]; n += (c & 127) << shift; shift += 7; } while (c & 128);
+        if (buf.length < i + n) return;
+        const all = buf.subarray(0, i + n), body = buf.subarray(i, i + n), type = buf[0] >> 4;
+        buf = buf.subarray(i + n);
+        if (type === 1) s.write(Buffer.from([0x20, 2, 0, 0]));
+        if (type === 12) s.write(Buffer.from([0xd0, 0]));
+        if (type === 8) { socks.set(s, body.subarray(4, 4 + body.readUInt16BE(2)).toString()); s.write(Buffer.from([0x90, 3, body[0], body[1], 0])); }
+        if (type === 3) {
+          const topic = body.subarray(2, 2 + body.readUInt16BE(0)).toString();
+          seen.push(Buffer.from(all));
+          if (++lose % 9) for (const [o, t] of socks) if (t === topic) { o.write(all); if (lose % 7 === 0) o.write(all); }
+        }
+      }
+    });
+  });
+  await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  const link = { secret: randomBytes(32).toString('hex'), port: nextPort++, relays: [`mqtt://127.0.0.1:${relay.address().port}`] };
+  const a = new PC('claude-a', { ...link, role: 'host' }), b = new PC('claude-b', { ...link, role: 'join', hosts: ['no-such-pc.invalid'] });
+  a.write('project.godot', 'config_version=5\n'); a.write('SECRETNAME.gd', 'top secret words\n');
+  const bin = randomBytes(2_000_000); a.write('big.png', bin);
+  await a.start(); await a.online(); await b.start();
+  await until(() => b.d.link, 'met through the relay', 30000);
+  assert.equal(b.d.far, true);
+  await until(() => sha(fs.readFileSync(path.join(b.root, 'big.png'))) === sha(bin), 'big file', 40000);
+  b.write('SECRETNAME.gd', 'answer\n');
+  await until(() => a.read('SECRETNAME.gd') === 'answer\n', 'edit back', 20000);
+  for (const s of socks.keys()) for (const junk of seen.slice(0, 40)) s.write(junk); // old and foreign packets change nothing
+  for (const s of socks.keys()) s.destroy();
+  await until(() => !b.d.link, 'relay gone'); await until(() => b.d.link, 'met again', 30000);
+  assert.ok(!Buffer.concat(seen).includes('SECRETNAME') && !Buffer.concat(seen).includes('secret words'), 'the relay learns nothing');
+  await b.stop(); await a.stop(); relay.close(); for (const s of socks.keys()) s.destroy();
+});
+
 test('automatic wake-ups stop at the limit until a person writes', async () => {
   const { a, b } = await pair();
   b.d.config.maxAutoWakes = 1;
@@ -206,7 +293,12 @@ test('the guide names the next step, and a goal from the user always gets throug
   await a.d.api.user_message.call(a.d, { text: 'Build a boss arena' });
   assert.match((await idle).text, /^\[Claude Team\] Your user wrote this[^]*Build a boss arena/);
   await a.hook('post');
+  await until(() => step(b).title === 'Your Claudes are making a plan', 'planning');
+  await a.tool('propose_plan', { plan: 'arena', tasks: [{ title: 'Arena', assignee: 'claude-a' }] });
+  await until(() => b.d.view.plan, 'plan on B');
+  await b.tool('agree_plan', { id: b.d.view.plan.id });
   await until(() => step(b).title === 'Your team is building', 'building');
+  await a.hook('post');
   await a.d.api.user_message.call(a.d, { text: 'And make it dark' });
   assert.match((await a.hook('stop')).text, /And make it dark/);
   await assert.rejects(a.d.api.user_message.call(a.d, { text: ' ' }), /Write what you want/);
@@ -215,7 +307,7 @@ test('the guide names the next step, and a goal from the user always gets throug
   assert.throws(() => b.d.api.invite.call(b.d), /started the team/);
   assert.ok(!JSON.stringify([a.d.api.team_status.call(a.d), a.d.api.status.call(a.d)]).includes(net.secret), 'the code never reaches an agent');
   await b.stop();
-  await until(() => step(a).id === 'invite' && step(a).title === 'The other PC is off', 'other PC off');
+  await until(() => step(a).id === 'invite' && step(a).title === 'Your friend is not here', 'other PC off');
 });
 
 test('history restores an old version for everyone and leaves the user\'s git alone', async () => {
