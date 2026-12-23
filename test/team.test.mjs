@@ -1,0 +1,257 @@
+// Two complete PCs (daemon + project folder) in one process, talking over the real TLS link.
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, test } from 'node:test';
+import { Daemon } from '../lib/daemon.mjs';
+import { ensureRepo } from '../lib/git.mjs';
+import { safePath, sha } from '../lib/state.mjs';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claude-team-test-')));
+const running = new Set();
+after(async () => { for (const d of running) await d.stop(); await wait(300); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); });
+
+async function until(check, what, ms = 15000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    let v; try { v = await check(); } catch { v = false; }
+    if (v) return v;
+    if (Date.now() > end) assert.fail(`timed out: ${what}`);
+    await wait(20);
+  }
+}
+
+class PC {
+  constructor(name, config) { this.root = path.join(temp, randomUUID()); this.config = { name, machine: randomUUID(), ...config }; }
+  async start() {
+    fs.mkdirSync(path.join(this.root, '.claude-team'), { recursive: true });
+    fs.writeFileSync(path.join(this.root, '.claude-team', '.gitignore'), '*\n');
+    await ensureRepo(this.root);
+    this.d = new Daemon(this.root, this.config);
+    this.d.log = () => {};
+    await this.d.start();
+    running.add(this.d);
+    return this;
+  }
+  online() { return until(() => this.d.link, `${this.config.name} online`); }
+  async stop() { running.delete(this.d); await this.d.stop(); }
+  write(p, text) { const f = path.join(this.root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+  read(p) { try { return fs.readFileSync(path.join(this.root, p), 'utf8'); } catch { return null; } }
+  tool(name, args = {}) { return this.d.api[name].call(this.d, args, { once() {} }).then?.((r) => r.text) ?? this.d.api[name].call(this.d, args).text; }
+  hook(kind, args = {}) { return this.d.api[`hook_${kind}`].call(this.d, { session: 's', ...args }, { once() {} }); }
+}
+
+let nextPort = 47900 + Math.floor(Math.random() * 500);
+async function pair(files = {}) {
+  const net = { secret: randomBytes(32).toString('hex'), port: nextPort++ };
+  const a = new PC('claude-a', { ...net, role: 'host' }), b = new PC('claude-b', { ...net, role: 'join', hosts: ['127.0.0.1'] });
+  a.write('project.godot', 'config_version=5\n');
+  a.write('.gitignore', '.godot/\nsecret.txt\n');
+  for (const [p, t] of Object.entries(files)) a.write(p, t);
+  await a.start(); await a.online(); await b.start(); await b.online();
+  for (const [p, t] of Object.entries(files)) await until(() => b.read(p) === t, `${p} on B`);
+  await until(() => b.read('project.godot'), 'project on B');
+  return { a, b, net };
+}
+const BASE = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n') + '\n';
+
+describe('two PCs', { concurrency: 4 }, () => {
+
+test('files, folders, binaries and deletions travel both ways', async () => {
+  const { a, b } = await pair({ 'scripts/player.gd': 'extends Node\n' });
+  a.write('scripts/player.gd', 'extends Node2D\n');
+  await until(() => b.read('scripts/player.gd') === 'extends Node2D\n', 'A to B');
+  b.write('scripts/player.gd', 'extends Node3D\n');
+  await until(() => a.read('scripts/player.gd') === 'extends Node3D\n', 'B to A');
+  const bin = randomBytes(3_000_000);
+  b.write('art/big image.png', bin);
+  await until(() => sha(fs.readFileSync(path.join(a.root, 'art/big image.png'))) === sha(bin), 'binary');
+  fs.renameSync(path.join(a.root, 'scripts'), path.join(a.root, 'code'));
+  await until(() => b.read('code/player.gd') && b.read('scripts/player.gd') === null, 'folder rename');
+  fs.rmSync(path.join(b.root, 'code/player.gd'));
+  await until(() => a.read('code/player.gd') === null, 'delete');
+});
+
+test('private and ignored files stay on their PC', async () => {
+  const { a, b } = await pair();
+  a.write('secret.txt', 'x'); a.write('.godot/cache', 'x'); a.write('.claude/settings.json', '{}'); a.write('.mcp.json', '{}');
+  a.write('ok.gd', 'x');
+  await until(() => b.read('ok.gd'), 'ok.gd');
+  await wait(500);
+  for (const p of ['secret.txt', '.godot/cache', '.claude/settings.json', '.mcp.json']) assert.equal(b.read(p), null, p);
+  for (const p of ['../evil.gd', '.claude/settings.json', 'a/.git/hooks/pre-commit', 'C:/x', '/etc/x', '.GIT/config', 'sub/.mcp.json', 'x.gd:stream', '.git./config', 'nul']) {
+    assert.equal(safePath(p), null, p);
+    await assert.rejects(b.d.link.call('put', { path: p, base: null, data: '' }), /refused path/, p);
+  }
+});
+
+test('simultaneous edits merge, overlapping edits keep both versions', async () => {
+  const { a, b } = await pair({ 'm.gd': BASE, 'c.gd': BASE, 's.tscn': BASE });
+  a.write('m.gd', BASE.replace('line 2\n', 'line A\n')); b.write('m.gd', BASE.replace('line 15\n', 'line B\n'));
+  const both = BASE.replace('line 2\n', 'line A\n').replace('line 15\n', 'line B\n');
+  await until(() => a.read('m.gd') === both && b.read('m.gd') === both, 'merge');
+
+  for (const f of ['c.gd', 's.tscn']) { // a scene conflicts even when the lines are far apart
+    a.write(f, BASE.replace('line 2\n', 'from A\n')); b.write(f, BASE.replace(f === 'c.gd' ? 'line 2\n' : 'line 15\n', 'from B\n'));
+    const c = await until(() => Object.values(a.d.view.conflicts).find((x) => x.path === f), `${f} conflict`);
+    await until(() => a.read(f) === b.read(f), 'same winner');
+    const loser = c.by === 'claude-a' ? a : b;
+    const saved = loser.read(`.claude-team/conflicts/${c.id}/${f}`);
+    assert.match(saved + a.read(f), /from A[^]*from B|from B[^]*from A/);
+    assert.match((await loser.hook('stop')).text, new RegExp(`Conflict ${c.id}`));
+    await loser.tool('resolve_conflict', { id: c.id });
+    await until(() => !b.d.view.conflicts[c.id], 'resolved');
+  }
+});
+
+test('offline work is merged on reconnect and the hub survives a restart', async () => {
+  const { a, b } = await pair({ 'm.gd': BASE, 'gone.gd': 'keep me\n' });
+  await a.tool('create_task', { title: 'Persist me' });
+  await wait(500);
+  await a.stop();
+  await until(() => !b.d.link, 'B offline');
+  assert.match((await b.hook('pre', { file: path.join(b.root, 'm.gd') })).text, /Offline/);
+  b.write('m.gd', BASE.replace('line 15\n', 'offline B\n')); a.write('m.gd', BASE.replace('line 2\n', 'offline A\n'));
+  b.write('new.gd', 'new\n');
+  fs.rmSync(path.join(a.root, 'gone.gd')); b.write('gone.gd', 'edited\n');
+  await a.start(); await a.online();
+  assert.equal(a.d.api.status.call(a.d).agents.find((x) => x.name === 'claude-b').state, 'offline', 'a teammate who is not back yet still has a status');
+  await b.online();
+  const both = BASE.replace('line 2\n', 'offline A\n').replace('line 15\n', 'offline B\n');
+  await until(() => a.read('m.gd') === both && b.read('m.gd') === both, 'offline merge');
+  await until(() => a.read('new.gd') === 'new\n', 'new file');
+  await until(() => a.read('gone.gd') === 'edited\n' && b.read('gone.gd') === 'edited\n', 'an edit beats a delete');
+  assert.equal(b.d.view.tasks[1].title, 'Persist me');
+});
+
+test('a vanished project does not delete the other copy', async () => {
+  const { a, b } = await pair({ 'x.gd': 'x\n' });
+  fs.rmSync(path.join(b.root, 'project.godot')); fs.rmSync(path.join(b.root, 'x.gd'));
+  await wait(1000);
+  assert.equal(a.read('x.gd'), 'x\n');
+  assert.ok(a.read('project.godot'));
+});
+
+test('a wrong join code and a stolen name are refused', async () => {
+  const { a, net } = await pair();
+  const bad = new PC('claude-x', { ...net, secret: '00'.repeat(32), role: 'join', hosts: ['127.0.0.1'] });
+  await bad.start();
+  await until(() => /join code/.test(bad.d.problem), 'refused');
+  assert.equal(bad.d.link, null);
+  const twin = new PC('claude-a', { ...net, role: 'join', hosts: ['127.0.0.1'] });
+  await twin.start();
+  await until(() => /belongs to another PC/.test(twin.d.problem), 'name refused');
+  assert.ok(a.d.link);
+});
+
+test('ownership, messages, tasks and reviews', async () => {
+  const { a, b } = await pair({ 'player.gd': BASE });
+  const file = (pc) => path.join(pc.root, 'player.gd');
+  assert.deepEqual(await a.hook('pre', { file: file(a) }), {});
+  assert.match((await b.hook('pre', { file: file(b) })).deny, /owned by claude-a/);
+  await a.hook('stop'); // end of turn releases it and tells B
+  await until(() => b.d.view.messages.some((m) => m.kind === 'released'), 'released');
+  assert.match((await b.hook('post')).text, /player\.gd is free now/);
+  assert.equal((await b.hook('post')).text, '', 'news is delivered once');
+  assert.deepEqual(await b.hook('pre', { file: file(b) }), {});
+  await b.hook('stop');
+
+  // an idle agent is woken by a message, but not by one that needs no attention
+  const woken = b.hook('idle');
+  let done = false; woken.then(() => { done = true; });
+  await a.tool('send_message', { text: 'fyi', needs_attention: false });
+  await wait(300); assert.equal(done, false);
+  await a.tool('send_message', { text: 'please rename speed', kind: 'question' });
+  assert.match((await woken).text, /fyi[^]*please rename speed/);
+
+  await a.tool('create_task', { title: 'Enemy AI', assignee: 'claude-b', files: ['enemy.gd'] });
+  await until(() => b.d.view.tasks[1], 'task on B');
+  await assert.rejects(a.tool('accept_task', { id: 1 }), /belongs to claude-b/);
+  assert.match(await b.tool('accept_task', { id: 1 }), /You own: enemy\.gd/);
+  await until(() => a.d.view.claims['enemy.gd'], 'claim');
+  assert.match(await a.tool('claim_files', { paths: ['enemy.gd'], reason: 'x' }), /Refused/);
+  await b.tool('complete_task', { id: 1, summary: 'enemy.gd exposes hit()' });
+  await until(() => a.d.view.tasks[1].status === 'completed' && !a.d.view.claims['enemy.gd'], 'completed and released');
+  assert.match((await a.hook('stop')).text, /enemy\.gd exposes hit\(\)/);
+
+  await a.tool('request_review', { files: ['player.gd'], summary: 'look' });
+  await until(() => b.d.view.tasks[2], 'review');
+  await b.tool('submit_review', { id: 2, verdict: 'changes_requested', comments: 'line 3' });
+  await until(() => a.d.view.tasks[2].verdict === 'changes_requested', 'verdict');
+});
+
+test('automatic wake-ups stop at the limit until a person writes', async () => {
+  const { a, b } = await pair();
+  b.d.config.maxAutoWakes = 1;
+  const say = async (t) => { await a.tool('send_message', { text: t }); await until(() => b.d.view.messages.some((m) => m.text === t), t); };
+  await say('one'); assert.match((await b.hook('stop')).text, /one/);
+  await say('two'); assert.equal((await b.hook('stop')).text, undefined);
+  assert.match((await b.hook('prompt', { prompt: 'hi' })).text, /two/);
+  await say('three'); assert.match((await b.hook('stop')).text, /three/);
+});
+
+test('the guide names the next step, and a goal from the user always gets through', async () => {
+  const { a, b, net } = await pair();
+  const step = (pc) => pc.d.api.status.call(pc.d).guide;
+  assert.deepEqual([step(a).id, step(b).id], ['claude', 'claude']);
+  for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
+  await until(() => step(a).id === 'goal' && step(b).id === 'goal', 'both Claudes on');
+  assert.deepEqual(step(a).steps.map((s) => s.done), [true, true, false]);
+
+  a.d.wakes = a.d.config.maxAutoWakes = 1; // the limit is for agents, not for the user
+  const idle = a.hook('idle');
+  await a.d.api.user_message.call(a.d, { text: 'Build a boss arena' });
+  assert.match((await idle).text, /^\[Claude Team\] Your user wrote this[^]*Build a boss arena/);
+  await a.hook('post');
+  await until(() => step(b).title === 'Your team is building', 'building');
+  await a.d.api.user_message.call(a.d, { text: 'And make it dark' });
+  assert.match((await a.hook('stop')).text, /And make it dark/);
+  await assert.rejects(a.d.api.user_message.call(a.d, { text: ' ' }), /Write what you want/);
+
+  assert.match(a.d.api.invite.call(a.d).code, /^ct1_/);
+  assert.throws(() => b.d.api.invite.call(b.d), /started the team/);
+  assert.ok(!JSON.stringify([a.d.api.team_status.call(a.d), a.d.api.status.call(a.d)]).includes(net.secret), 'the code never reaches an agent');
+  await b.stop();
+  await until(() => step(a).id === 'invite' && step(a).title === 'The other PC is off', 'other PC off');
+});
+
+test('history restores an old version for everyone and leaves the user\'s git alone', async () => {
+  const { a, b } = await pair({ 'x.gd': 'one\n' });
+  await a.tool('file_history');
+  b.write('x.gd', 'two\n');
+  await until(() => a.read('x.gd') === 'two\n', 'edit');
+  const rows = (await a.tool('file_history', { path: 'x.gd' })).split('\n');
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /claude-b/);
+  assert.match(await a.tool('view_change', { path: 'x.gd' }), /-one\n\+two/);
+  await a.tool('restore_file', { path: 'x.gd', commit: rows[1].split(' ')[0] });
+  await until(() => b.read('x.gd') === 'one\n', 'restored on B');
+  assert.equal(fs.existsSync(path.join(a.root, '.git', 'index')), false);
+});
+
+test('random simultaneous edits always converge and no version is lost', async () => {
+  const names = ['f0.gd', 'f1.gd', 'f2.gd'];
+  const { a, b } = await pair(Object.fromEntries(names.map((n) => [n, BASE])));
+  const last = [];
+  for (let i = 0; i < 150; i++) {
+    const pc = Math.random() < 0.5 ? a : b, n = names[i % 3];
+    const lines = (pc.read(n) ?? BASE).split('\n');
+    lines[Math.floor(Math.random() * 20)] = `${pc.config.name} edit ${i}`;
+    pc.write(n, lines.join('\n'));
+    if (i >= 147) last.push([pc, n, i]);
+    await wait(Math.random() * 60);
+  }
+  await until(() => names.every((n) => a.read(n) === b.read(n) && sha(a.read(n)) === a.d.view.files[n].hash), 'converged', 30000);
+  await wait(1500);
+  for (const n of names) assert.equal(a.read(n), b.read(n), n);
+  const kept = names.map((n) => a.read(n)).join() + [a, b].flatMap((pc) => {
+    const dir = path.join(pc.root, '.claude-team', 'conflicts');
+    return fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map((f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } }) : [];
+  }).join();
+  for (const [, , i] of last) assert.match(kept, new RegExp(`edit ${i}\\b`), `final edit ${i} survives`);
+});
+
+});

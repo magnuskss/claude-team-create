@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Team Create</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --sky: #cfe3f1; --ink: #10243a; --quiet: #41586e; --paper: #f6fafd;
+    --sign: #00583a; --sign-text: #fff; --sign-quiet: #cdeadd;
+    --go: #ffc928; --go-press: #eab100;
+    --a: #1d5fd1; --b: #d9610b; --off: #8fa6b8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--sky); color: var(--ink);
+    font: 400 18px/1.45 Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 28px 24px 40px; }
+  h1, h2, p { margin: 0; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 4px solid var(--ink); outline-offset: 3px; }
+
+  /* The two PCs and their cable: this is the status display. */
+  .stage { display: block; width: 100%; max-width: 720px; margin: 0 auto 20px; }
+  .stage .screen { fill: var(--off); transition: fill .4s; }
+  .stage .shell { fill: var(--ink); }
+  .stage .on-a { fill: var(--a); }
+  .stage .on-b { fill: var(--b); }
+  .stage text { font-family: inherit; text-anchor: middle; fill: #fff; font-size: 19px; }
+  .stage .who { fill: var(--ink); font-size: 18px; }
+  .stage .cable { fill: none; stroke: var(--off); stroke-width: 9; stroke-linecap: round; transition: stroke .4s; }
+  .stage .cable.on { stroke: var(--sign); }
+
+  .sign {
+    background: var(--sign); color: var(--sign-text); border-radius: 18px; padding: 30px 34px 34px;
+    box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--sign-text);
+  }
+  .sign h1, .sign h2 { font-weight: 600; font-size: 38px; line-height: 1.12; text-wrap: balance; }
+  .sign p { margin-top: 10px; color: var(--sign-quiet); font-size: 20px; max-width: 58ch; }
+  .go {
+    display: block; width: 100%; margin-top: 22px; padding: 20px 24px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--go); color: var(--ink); font-size: 28px; font-weight: 600; box-shadow: 0 5px 0 var(--go-press);
+  }
+  .go:hover { background: #ffd451; }
+  .go:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--go-press); }
+  .go:disabled { cursor: default; background: #d8dfb9; box-shadow: none; }
+  .sign .go + p { margin-top: 28px; }
+  .sign :focus-visible { outline-color: #fff; }
+  .field {
+    display: block; width: 100%; margin-top: 20px; padding: 14px 16px; border: 0; border-radius: 10px;
+    background: #fff; color: var(--ink); font-size: 20px; resize: vertical;
+  }
+  .field::placeholder { color: #5f7488; }
+  .field.code { font-family: Consolas, monospace; font-size: 15px; word-break: break-all; }
+
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .choices .sign { display: flex; flex-direction: column; }
+  .choices .go { margin-top: auto; }
+  .choices p { margin-bottom: 24px; }
+  .title { font-size: 40px; font-weight: 600; line-height: 1.1; margin: 4px 0 22px; text-align: center; }
+
+  .steps { display: flex; list-style: none; margin: 22px 0 0; padding: 0; gap: 10px; }
+  .steps li { flex: 1; padding: 12px 14px; border-radius: 10px; background: var(--paper); color: var(--quiet); display: flex; gap: 10px; align-items: center; }
+  .steps b { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--off); color: #fff; font-weight: 600; }
+  .steps .done b { background: var(--sign); }
+  .steps .now { color: var(--ink); font-weight: 600; background: var(--go); }
+  .steps .now b { background: var(--ink); }
+
+  .projects { display: grid; gap: 10px; margin-top: 20px; max-height: 380px; overflow: auto; padding: 4px; }
+  .projects button { text-align: left; border: 0; border-radius: 10px; padding: 14px 18px; background: #fff; color: var(--ink); cursor: pointer; }
+  .projects button:hover { background: var(--go); }
+  .projects strong { display: block; font-size: 22px; font-weight: 600; }
+  .projects span { color: var(--quiet); font-size: 15px; overflow-wrap: anywhere; }
+
+  .more { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .plain { border: 2px solid var(--ink); background: transparent; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+  .plain:hover { background: var(--paper); }
+  .sign .plain { border-color: var(--sign-text); margin-top: 18px; }
+  .sign .plain:hover { background: #ffffff26; }
+  details { margin-top: 22px; background: var(--paper); border-radius: 10px; padding: 12px 18px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details ol { padding-left: 22px; margin: 12px 0 4px; display: grid; gap: 12px; }
+  details .plain { display: inline-block; margin-top: 6px; }
+  .note { min-height: 27px; margin-top: 16px; font-weight: 600; white-space: pre-line; }
+  .note.bad { background: #fff; color: #a01616; border-radius: 10px; padding: 12px 16px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 680px) { .choices { grid-template-columns: 1fr; } .steps { flex-direction: column; } .sign h1, .sign h2, .title { font-size: 30px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <svg class="stage" id="stage" viewBox="0 0 720 196" role="img" aria-label="">
+    <path class="cable" id="cable" d=""/>
+    <g><rect class="shell" x="20" y="8" width="220" height="134" rx="12"/><rect class="screen" id="screenA" x="30" y="18" width="200" height="114" rx="5"/><path class="shell" d="M112 142h36l8 16h-52z"/><text id="textA" x="130" y="82"></text><text class="who" id="whoA" x="130" y="184"></text></g>
+    <g><rect class="shell" x="480" y="8" width="220" height="134" rx="12"/><rect class="screen" id="screenB" x="490" y="18" width="200" height="114" rx="5"/><path class="shell" d="M572 142h36l8 16h-52z"/><text id="textB" x="590" y="82"></text><text class="who" id="whoB" x="590" y="184"></text></g>
+  </svg>
+  <div id="view"></div>
+  <p class="note" id="note" role="status"></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const token = location.hash.slice(1);
+let screen = 'home', shown = '', state = null, busy = false, join = null, lastStep = '';
+
+async function call(op, args) {
+  let r;
+  try { r = await fetch('/', { method: 'POST', headers: { 'x-token': token }, body: JSON.stringify({ op, args }) }); }
+  catch { throw new Error('This window lost its app. Close it and open Claude Team Create again.'); }
+  if (!r.ok) throw new Error('This window is out of date. Close it and open Claude Team Create again.');
+  const out = await r.json();
+  if (out.error) throw new Error(out.error);
+  return out;
+}
+function note(text, bad) { $('note').textContent = text; $('note').className = bad ? 'note bad' : 'note'; }
+
+/** Small element helper; text is always set as text, never as HTML. */
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? (e[k] = v) : e.setAttribute(k, v);
+  e.append(...kids.filter(Boolean));
+  return e;
+}
+/** A button that shows what it is doing and reports problems. */
+function button(cls, label, doing, action) {
+  const b = el('button', { className: cls, type: 'button', textContent: label });
+  b.onclick = async () => {
+    if (busy) return;
+    busy = true; b.disabled = true; b.textContent = doing; note('');
+    try { await action(); } catch (e) { note(e.message, true); }
+    busy = false; b.disabled = false; b.textContent = label;
+    refresh();
+  };
+  return b;
+}
+const go = (label, doing, action) => button('go', label, doing, action);
+const plain = (label, doing, action) => button('plain', label, doing, action);
+const back = () => plain('Back', 'Back', async () => { screen = 'home'; });
+
+function stage(agents) {
+  const [a, b] = agents ?? [];
+  for (const [x, agent, on] of [['A', a, 'on-a'], ['B', b, 'on-b']]) {
+    $('screen' + x).setAttribute('class', 'screen' + (agent?.online ? ' ' + on : ''));
+    $('text' + x).textContent = !agent?.online ? '' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off';
+    $('who' + x).textContent = !agents ? '' : agent ? (agent.me ? 'This PC' : 'The other PC') : 'The other PC';
+  }
+  const on = !!(a?.online && b?.online);
+  $('cable').setAttribute('class', on ? 'cable on' : 'cable');
+  $('cable').setAttribute('d', on ? 'M240 104C310 104 300 166 360 166S410 104 480 104' : 'M240 104C290 104 280 172 326 172M394 172C440 172 430 104 480 104');
+  $('stage').setAttribute('aria-label', agents ? agents.map((x) => `${x.me ? 'This PC' : 'The other PC'}: ${x.online ? 'on' : 'off'}, Claude ${x.state}`).join('. ') : 'Two PCs that are not connected yet');
+}
+
+const views = {
+  need_git: () => [el('section', { className: 'sign' }, el('h1', { textContent: 'Install Git first' }),
+    el('p', { textContent: 'Git is free. It keeps old versions of your project so nothing gets lost. When it is installed, close this window and open Claude Team Create again.' }),
+    go('Install Git', 'Installing', () => call('install_git')))],
+
+  home: () => [el('h1', { className: 'title', textContent: 'Is the game on this PC?' }), el('div', { className: 'choices' },
+    el('section', { className: 'sign' }, el('h2', { textContent: 'Yes, it is here' }), el('p', { textContent: 'Do this first. You get a code for the other PC.' }),
+      go('Start a team', 'Start a team', async () => { screen = 'pick'; })),
+    el('section', { className: 'sign' }, el('h2', { textContent: 'No, I have a code' }), el('p', { textContent: 'Paste the code from the PC with the game. The game is copied to this PC.' }),
+      go('Join a team', 'Join a team', async () => { screen = 'join'; })))],
+
+  pick: () => {
+    const start = (folder) => async () => { note('Setting up. This takes a few seconds.'); await call('host', { folder }); note(''); };
+    return [el('section', { className: 'sign' }, el('h1', { textContent: 'Pick your game' }),
+      state.projects.length ? el('div', { className: 'projects' }, ...state.projects.map((p) => {
+        const b = el('button', { type: 'button' }, el('strong', { textContent: p.name }), el('span', { textContent: p.root }));
+        b.onclick = async () => { if (busy) return; busy = true; try { await start(p.root)(); } catch (e) { note(e.message, true); } busy = false; refresh(); };
+        return b;
+      })) : el('p', { textContent: 'Godot has no projects in its list. Find the folder that has project.godot in it.' }),
+      plain('Find another folder', 'Opening', async () => { const { root } = await call('pick', { title: 'Pick the folder with project.godot in it' }); if (root) await start(root)(); })),
+      el('div', { className: 'more' }, back())];
+  },
+
+  join: () => {
+    const code = el('textarea', { className: 'field code', rows: 3, placeholder: 'Paste the code here', 'aria-label': 'Code from the other PC', spellcheck: false });
+    return [el('section', { className: 'sign' }, el('h1', { textContent: 'Paste the code' }), el('p', { textContent: 'It is on the other PC, in Claude Team Create. It starts with ct1_' }), code,
+      go('Next', 'Checking', async () => { join = { ...await call('plan_join', { code: code.value }), code: code.value }; screen = 'join_where'; })),
+      el('div', { className: 'more' }, back())];
+  },
+
+  join_where: () => [el('section', { className: 'sign' }, el('h1', { textContent: `Get ${join.name}` }), el('p', { textContent: `The game is copied to ${join.folder}` }),
+    go('Join the team', 'Getting the game', async () => { await call('join', join); }),
+    plain('Use another folder', 'Opening', async () => { const { root } = await call('pick', { title: 'Pick an empty folder for the game' }); if (root) { join.folder = root; shown = ''; } })),
+    el('div', { className: 'more' }, back())],
+
+  team: () => {
+    const g = state.guide.id === 'claude' && !state.claude
+      ? { ...state.guide, title: 'Install Claude Code first', text: 'A page opens that shows how. This step moves on by itself when it is installed.' } : state.guide;
+    const sign = el('section', { className: 'sign' }, el('h1', { textContent: g.title }), el('p', { textContent: g.text }));
+    if (g.id === 'invite') {
+      const box = el('textarea', { className: 'field code', rows: 3, readOnly: true, 'aria-label': 'Code for the other PC' });
+      call('invite').then(({ code }) => { box.value = code; }).catch((e) => note(e.message, true));
+      box.onfocus = () => box.select();
+      sign.append(box, go(g.button, 'Copying', async () => { await navigator.clipboard.writeText(box.value); note('Copied. Send it to the other PC, only to someone you trust.'); }),
+        el('p', { textContent: 'Is this app not on the other PC yet? Send it this copy, unzip it there and open "Claude Team Create".' }),
+        plain('Make a copy of this app', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file to the other PC.'); }));
+    }
+    if (g.id === 'claude') {
+      sign.append(state.claude ? go(g.button, 'Opening', async () => { await call('start_claude'); note('Look for the new window. This page moves on when Claude is ready.'); await new Promise((r) => setTimeout(r, 4000)); })
+        : go('Install Claude Code', 'Opening', async () => { await call('link', { to: 'claude' }); }));
+    }
+    if (g.id === 'goal') {
+      const goal = el('textarea', { className: 'field', rows: 3, placeholder: g.input, 'aria-label': g.title });
+      sign.append(goal, go(g.button, 'Sending', async () => { await call('user_message', { text: goal.value }); goal.value = ''; note('Sent to Claude on this PC.'); }));
+    }
+    const now = g.steps.findIndex((s) => !s.done);
+    const steps = el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label)));
+    const help = g.id === 'invite' && el('details', {}, el('summary', { textContent: 'The other PC does not connect' }), el('ol', {},
+      el('li', {}, 'Windows may be blocking it. This lets PCs on your own network in. Windows asks for permission. ', el('br'), plain('Allow it in Windows', 'Waiting for Windows', async () => { await call('firewall'); note('Allowed. Try the code again.'); })),
+      el('li', {}, 'Are the PCs in different houses? Install Tailscale on both and sign in to the same account. Then copy the code again. ', el('br'), plain('Get Tailscale', 'Opening', () => call('link', { to: 'tailscale' })))));
+    return [sign, steps, help, el('div', { className: 'more' },
+      plain('Open Godot', 'Opening', async () => { await call('open_godot'); note('Godot is opening. Your team is on the Team screen, at the top.'); }),
+      plain('Use another game', 'Closing', async () => { await call('leave'); screen = 'home'; }))];
+  },
+};
+
+async function refresh() {
+  if (busy) return;
+  try { state = await call('state'); } catch (e) { return note(e.message, true); }
+  if (busy) return;
+  const name = !state.home ? 'team' : !state.git ? 'need_git' : screen === 'team' ? 'home' : screen;
+  stage(state.home ? null : state.agents);
+  document.title = state.home ? 'Claude Team Create' : `${state.project} - Claude Team Create`;
+  // Redraw only when the step changes, so typing is never interrupted.
+  const key = name === 'team' ? JSON.stringify([state.guide, state.claude]) : name + (name === 'join_where' ? join.folder : '');
+  if (key === shown) return;
+  const step = name === 'team' ? state.guide.id + state.guide.title : name;
+  if (step !== lastStep) note(''); // a hint for the previous step would only confuse
+  lastStep = step;
+  const typed = document.querySelector('textarea:not([readonly])')?.value;
+  shown = key;
+  if (name === 'team') screen = 'team';
+  $('view').replaceChildren(...views[name]().filter(Boolean));
+  const field = document.querySelector('textarea:not([readonly])');
+  if (field && typed) field.value = typed;
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
