@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { Daemon } from '../lib/daemon.mjs';
 import { ensureRepo } from '../lib/git.mjs';
+import { setup } from '../lib/setup.mjs';
 import { safePath, sha } from '../lib/state.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,6 +127,12 @@ test('offline work is merged on reconnect and the hub survives a restart', async
   await until(() => a.read('new.gd') === 'new\n', 'new file');
   await until(() => a.read('gone.gd') === 'edited\n' && b.read('gone.gd') === 'edited\n', 'an edit beats a delete');
   assert.equal(b.d.view.tasks[1].title, 'Persist me');
+});
+
+test('the app itself is never taken for a game', async () => {
+  const app = path.resolve(import.meta.dirname, '..');
+  await assert.rejects(setup(app, { role: 'host' }), /Pick your game/);
+  assert.equal(fs.existsSync(path.join(app, '.claude-team')), false);
 });
 
 test('a vanished project does not delete the other copy', async () => {

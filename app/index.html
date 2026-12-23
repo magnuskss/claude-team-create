@@ -66,6 +66,7 @@
   .projects strong { display: block; font-weight: 400; font-size: 30px; line-height: 33px; }
   .projects span { font: 14px/20px "Segoe UI", sans-serif; overflow-wrap: anywhere; opacity: .85; }
 
+  .hint { margin-top: 30px; color: var(--dusk); max-width: 62ch; }
   .more { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 30px; }
   .plain { border: 0; background: var(--wall); padding: 9px 18px 12px; cursor: pointer; clip-path: var(--step); }
   .plain:hover { background: #3a4468; }
@@ -270,7 +271,7 @@ const views = {
       call('invite').then(({ code }) => { box.value = code; }).catch((e) => note(e.message, true));
       box.onfocus = () => box.select();
       sign.append(box, go(g.button, 'Copying', async () => { await navigator.clipboard.writeText(box.value); note('Copied. Send it to your friend. Whoever has the code can change your game.'); }),
-        el('p', { textContent: 'Does your friend not have this app yet? Send this copy too. They unzip it and open "Claude Team Create".' }),
+        el('p', { textContent: 'Does your friend not have this app yet? Send this copy too. They import it in Godot, just like you did.' }),
         plain('Make a copy of this app', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file to your friend.'); }));
     }
     if (g.id === 'claude') {
@@ -283,7 +284,8 @@ const views = {
     }
     const now = g.steps.findIndex((s) => !s.done);
     const steps = el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label)));
-    return [sign, steps, el('div', { className: 'more' },
+    const hint = !state.godot && el('p', { className: 'hint', textContent: 'No Team at the top of Godot yet? If your game was already open, choose Project, then Reload Current Project.' });
+    return [sign, steps, hint, el('div', { className: 'more' },
       plain('Open Godot', 'Opening', async () => { await call('open_godot'); note('Godot is opening. Your team is on the Team screen, at the top.'); }),
       plain('Use another game', 'Closing', async () => { await call('leave'); screen = 'home'; }))];
   },
@@ -297,7 +299,7 @@ async function refresh() {
   stage(state.home ? null : state.agents);
   document.title = state.home ? 'Claude Team Create' : `${state.project} - Claude Team Create`;
   // Redraw only when the step changes, so typing is never interrupted.
-  const key = name === 'team' ? JSON.stringify([state.guide, state.claude]) : name + (name === 'join_where' ? join.folder : '');
+  const key = name === 'team' ? JSON.stringify([state.guide, state.claude, state.godot]) : name + (name === 'join_where' ? join.folder : '');
   if (key === shown) return;
   const step = name === 'team' ? state.guide.id + state.guide.title : name;
   if (step !== lastStep) note(''); // a hint for the previous step would only confuse

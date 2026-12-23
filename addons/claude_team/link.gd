@@ -7,6 +7,7 @@ signal file_changed(path: String, deleted: bool)
 
 const DIR := "res://.claude-team/"
 const RETRY_SECONDS := 2.0
+const APP := "res://team.mjs" ## only there in the project people download, not in a game
 
 var _tcp: StreamPeerTCP
 var _buffer := PackedByteArray()
@@ -55,11 +56,25 @@ func ask(op: String, args: Dictionary, done: Callable) -> void:
 func start_service() -> String:
 	var config := _read_json(DIR + "config.json")
 	if not (config.has("node") and config.has("main")):
-		return "This project is not in a team on this PC yet. Open Claude Team Create and press Start a team or Join a team."
+		return "This game is not in a team on this PC yet. Open the project Claude Team Create in Godot and start there."
 	var root := ProjectSettings.globalize_path("res://").trim_suffix("/")
 	if OS.create_process(config["node"], [config["main"], "daemon", root]) == -1:
 		return "Could not start Node.js at %s" % config["node"]
 	return ""
+
+
+static func is_app() -> bool:
+	return FileAccess.file_exists(APP)
+
+
+## Opens the setup window. Returns an error text, or "".
+func open_setup() -> String:
+	if OS.execute("where", ["node"]) != 0:
+		OS.shell_open("https://nodejs.org/en/download")
+		return "This needs Node.js, which is free. Install it from the page that opened, then close Godot and open this project again."
+	if OS.create_process("node", [ProjectSettings.globalize_path(APP), "app"]) == -1:
+		return "Could not start Node.js."
+	return "The setup window is opening."
 
 
 func _open() -> void:
@@ -98,6 +113,12 @@ func _not_running() -> void:
 
 
 func _report(problem: String) -> void:
+	if is_app():
+		state_changed.emit({"guide": {
+			"id": "setup", "title": "Build a game with your friend", "input": "", "steps": [], "button": "Get started",
+			"text": "A window opens where you start a team or join your friend's. Your game stays its own project, and gets this Team screen too.",
+		}})
+		return
 	state_changed.emit({"problem": problem})
 
 

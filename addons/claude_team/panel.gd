@@ -27,6 +27,7 @@ var _note: Label
 var _steps: HBoxContainer
 var _warning: Label
 var _agents: HBoxContainer
+var _work: VSplitContainer
 var _board: Dictionary[String, VBoxContainer] = {}
 var _titles: Dictionary[String, Label] = {}
 var _messages: RichTextLabel
@@ -67,6 +68,8 @@ func _ready() -> void:
 	var split := VSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(split)
+	_work = split
+	_work.visible = false
 
 	var board := _hbox(10)
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -100,6 +103,7 @@ func show_state(state: Dictionary) -> void:
 		"id": "service", "title": "Start the team on this PC", "text": str(state.get("problem", "")),
 		"button": "Start the team", "input": "", "steps": [],
 	}))
+	_work.visible = state.has("agents") or not _shown.is_empty()
 	if not state.has("agents"):
 		return
 	_names.assign(state["agents"].map(func(a: Dictionary) -> String: return a["name"]))

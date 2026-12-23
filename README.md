@@ -11,12 +11,26 @@ You each talk to your own Claude Code, on your own account. The two Claudes hear
 On **both** PCs:
 
 - Windows 10 or 11
-- [Godot 4.7](https://godotengine.org/download/windows/)
+- [Godot 4.7 or newer](https://godotengine.org/download/windows/)
 - [Claude Code](https://code.claude.com/docs/en/setup), each with your own Claude account
+- [Node.js](https://nodejs.org/en/download)
 
-Node.js and Git are also needed. If one is missing, the app offers to install it.
+Git is also needed. If it is missing, the app offers to install it.
 
 You don't have to be on the same internet, and you don't have to change your router.
+
+## Get it into Godot
+
+Both of you do this once.
+
+1. On this page, press the green **Code** button, then **Download ZIP**. Don't unzip it.
+2. Open Godot. In the list of projects, press **Import** and pick the zip.
+3. Choose an empty folder where it can stay, and press **Import** again.
+4. The project **Claude Team Create** opens with a **Team** screen. Press **Get started**.
+
+![Claude Team Create open in Godot, with a Get started button](docs/start.png)
+
+This project is only the tool. Your game stays its own project.
 
 ## Set it up
 
@@ -24,11 +38,8 @@ One of you has the game, or makes a new empty project in Godot. That is **you** 
 
 ### You, with the game
 
-1. On this page, press the green **Code** button, then **Download ZIP**.
-2. Right-click the zip and choose **Extract All**. Put the folder somewhere it can stay, like `C:\claude-team`.
-3. Open the folder and double-click **Claude Team Create**. If Windows warns you, that is because the file came from the internet. Choose **More info**, then **Run anyway**.
-4. Press **Start a team** and pick your game.
-5. Press **Copy the code** and send it to your friend.
+1. Press **Get started**, then **Start a team**, and pick your game.
+2. Press **Copy the code** and send it to your friend.
 
 ![First screen: Start a team or Join a team](docs/home.png)
 
@@ -38,9 +49,8 @@ The code is a password. Whoever has it can read and change your game, so send it
 
 ### Your friend
 
-1. Download and open the app the same way.
-2. Press **Join a team**.
-3. Paste the code, press **Next**, then **Join the team**.
+1. Press **Get started**, then **Join a team**.
+2. Paste the code, press **Next**, then **Join the team**.
 
 The game is copied over by itself. When the cable between the two houses lights up, you are connected.
 
@@ -49,7 +59,7 @@ If Windows asks whether Node.js may use the network, you can say yes or no. Yes 
 ### Both of you
 
 1. Press **Start Claude**. The first time, Claude may ask you to sign in and to trust the folder.
-2. Press **Open Godot**, and click **Team** at the top.
+2. Press **Open Godot**. Your game opens. Click **Team** at the top.
 3. Write what you want to make and press **Start building**. You can both do this.
 
 ![Both PCs connected, and a box to write what to build](docs/goal.png)
@@ -68,7 +78,8 @@ You can add ideas at any time. Work that has already started just goes on.
 
 ## If something goes wrong
 
-- **Your friend can't connect.** Your PC has to be on, with the app opened at least once since it started. Give it half a minute. If it still fails, press **Copy the code** and send it again.
+- **There is no Team at the top of Godot.** Your game was probably already open. In Godot, choose **Project**, then **Reload Current Project**.
+- **Your friend can't connect.** Your PC has to be on, with your game open in Godot. Give it half a minute. If it still fails, press **Copy the code** and send it again.
 - **You changed the same thing at the same time.** Changes in different parts of a script are put together. If they clash, both versions are kept and a Claude is asked to combine them.
 - **You have unsaved work open in Godot.** It stays as it is, and you get a warning.
 - **Something broke.** Ask Claude to bring back an older version. Every change is kept.
@@ -90,7 +101,7 @@ The PC that started the team has to be on. If only your friend is there, they ca
 
 ## How far along is this?
 
-It is new. The connection has been tested over the real internet relay, the teamwork with the real Claude Code program on scripted answers, and the Team screen in Godot 4.7.2. All of that ran on one PC. Two people in two houses with two accounts is the part nobody has tried yet, so start with a copy of your game.
+It is new. The connection has been tested over the real internet relay, the teamwork with the real Claude Code program on scripted answers, and the Team screen in Godot 4.7.2 and 4.8. All of that ran on one PC. Two people in two houses with two accounts is the part nobody has tried yet, so start with a copy of your game.
 
 This is a hobby project. It is not made by Anthropic, Godot, HiveMQ or EMQX.
 

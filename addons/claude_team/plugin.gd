@@ -26,6 +26,9 @@ func _enter_tree() -> void:
 	_settle.wait_time = 0.3
 	_settle.timeout.connect(_refresh_editor)
 	add_child(_settle)
+	if Link.is_app():
+		await get_tree().create_timer(1.0).timeout # the editor first restores its own last screen
+		EditorInterface.set_main_screen_editor("Team")
 
 
 func _exit_tree() -> void:
@@ -52,6 +55,8 @@ func _get_plugin_icon() -> Texture2D:
 
 func _on_action(id: String, text: String) -> void:
 	match id:
+		"setup":
+			_panel.show_note(_link.open_setup())
 		"service":
 			_panel.show_note(_link.start_service())
 		"invite":

@@ -1,0 +1,14 @@
+; This makes the download open in Godot: import it, and the Team screen leads to the setup.
+; Your game stays its own project. Do not build in here.
+config_version=5
+
+[application]
+
+config/name="Claude Team Create"
+config/description="Build a Godot game with a friend, each with your own Claude."
+config/features=PackedStringArray("4.7")
+config/icon="res://icon.png"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/claude_team/plugin.cfg")
