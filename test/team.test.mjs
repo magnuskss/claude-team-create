@@ -1,6 +1,6 @@
 // Two complete PCs (daemon + project folder) in one process, talking over the real TLS link.
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -9,6 +9,7 @@ import { after, describe, test } from 'node:test';
 import { Daemon } from '../lib/daemon.mjs';
 import { ensureRepo } from '../lib/git.mjs';
 import { HELLO_PROMPT, appLink } from '../lib/launch.mjs';
+import { Tube } from '../lib/relay.mjs';
 import { repair, setup } from '../lib/setup.mjs';
 import { safePath, sha } from '../lib/state.mjs';
 
@@ -58,6 +59,63 @@ async function pair(files = {}) {
   for (const [p, t] of Object.entries(files)) await until(() => b.read(p) === t, `${p} on B`);
   await until(() => b.read('project.godot'), 'project on B');
   return { a, b, net };
+}
+/** Puts a WebSocket in front of a plain TCP port, the way brokers do for the web port. */
+function webPort(port) {
+  return net.createServer((s) => {
+    const to = net.connect(port, '127.0.0.1');
+    let buf = Buffer.alloc(0), open = false;
+    for (const [x, y] of [[s, to], [to, s]]) { x.on('error', () => {}); x.on('close', () => y.destroy()); }
+    to.on('data', (d) => { const h = Buffer.alloc(10); h[0] = 0x82; h[1] = 127; h.writeBigUInt64BE(BigInt(d.length), 2); s.write(Buffer.concat([h, d])); });
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!open) {
+        const end = buf.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        const key = /sec-websocket-key: (.*)/i.exec(buf.subarray(0, end).toString())[1].trim();
+        s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: mqtt\r\nSec-WebSocket-Accept: ${createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`);
+        buf = buf.subarray(end + 4); open = true;
+      }
+      while (buf.length > 6) {
+        let n = buf[1] & 127, i = 2;
+        if (n === 126) { n = buf.readUInt16BE(2); i = 4; } else if (n === 127) { if (buf.length < 10) return; n = Number(buf.readBigUInt64BE(2)); i = 10; }
+        if (buf.length < i + 4 + n) return;
+        const mask = buf.subarray(i, i + 4), data = Buffer.from(buf.subarray(i + 4, i + 4 + n)).map((v, k) => v ^ mask[k & 3]);
+        if ((buf[0] & 15) === 8) return s.destroy();
+        to.write(data);
+        buf = buf.subarray(i + 4 + n);
+      }
+    });
+  });
+}
+/** Just enough MQTT. A lossy one drops every 9th packet and repeats others. */
+async function tinyRelay(lossy) {
+  const seen = [], socks = new Map();
+  let lose = 0;
+  const relay = net.createServer((s) => {
+    let buf = Buffer.alloc(0);
+    s.on('error', () => {}); s.on('close', () => socks.delete(s));
+    s.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        let n = 0, i = 1, shift = 0, c;
+        do { if (i >= buf.length) return; c = buf[i++]; n += (c & 127) << shift; shift += 7; } while (c & 128);
+        if (buf.length < i + n) return;
+        const all = buf.subarray(0, i + n), body = buf.subarray(i, i + n), type = buf[0] >> 4;
+        buf = buf.subarray(i + n);
+        if (type === 1) s.write(Buffer.from([0x20, 2, 0, 0]));
+        if (type === 12) s.write(Buffer.from([0xd0, 0]));
+        if (type === 8) { socks.set(s, body.subarray(4, 4 + body.readUInt16BE(2)).toString()); s.write(Buffer.from([0x90, 3, body[0], body[1], 0])); }
+        if (type === 3) {
+          const topic = body.subarray(2, 2 + body.readUInt16BE(0)).toString();
+          seen.push(Buffer.from(all));
+          if (!(lossy && ++lose % 9 === 0)) for (const [o, t] of socks) if (t === topic) { o.write(all); if (lose % 7 === 6) o.write(all); }
+        }
+      }
+    });
+  });
+  await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  return { relay, seen, socks };
 }
 const BASE = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n') + '\n';
 
@@ -265,46 +323,65 @@ test('both Claudes hear every idea and agree on one plan before anyone edits', a
 });
 
 test('PCs on different networks meet through a lossy, nosy relay', async () => {
-  const seen = [], socks = new Map();
-  let lose = 0;
-  const relay = net.createServer((s) => { // just enough MQTT, and it loses every 9th packet
-    let buf = Buffer.alloc(0);
-    s.on('error', () => {}); s.on('close', () => socks.delete(s));
-    s.on('data', (d) => {
-      buf = Buffer.concat([buf, d]);
-      for (;;) {
-        let n = 0, i = 1, shift = 0, c;
-        do { if (i >= buf.length) return; c = buf[i++]; n += (c & 127) << shift; shift += 7; } while (c & 128);
-        if (buf.length < i + n) return;
-        const all = buf.subarray(0, i + n), body = buf.subarray(i, i + n), type = buf[0] >> 4;
-        buf = buf.subarray(i + n);
-        if (type === 1) s.write(Buffer.from([0x20, 2, 0, 0]));
-        if (type === 12) s.write(Buffer.from([0xd0, 0]));
-        if (type === 8) { socks.set(s, body.subarray(4, 4 + body.readUInt16BE(2)).toString()); s.write(Buffer.from([0x90, 3, body[0], body[1], 0])); }
-        if (type === 3) {
-          const topic = body.subarray(2, 2 + body.readUInt16BE(0)).toString();
-          seen.push(Buffer.from(all));
-          if (++lose % 9) for (const [o, t] of socks) if (t === topic) { o.write(all); if (lose % 7 === 0) o.write(all); }
-        }
-      }
-    });
-  });
-  await new Promise((r) => relay.listen(0, '127.0.0.1', r));
-  const link = { secret: randomBytes(32).toString('hex'), port: nextPort++, relays: [`mqtt://127.0.0.1:${relay.address().port}`] };
-  const a = new PC('claude-a', { ...link, role: 'host' }), b = new PC('claude-b', { ...link, role: 'join', hosts: ['no-such-pc.invalid'] });
+  const { relay, seen, socks } = await tinyRelay(true);
+  const url = `mqtt://127.0.0.1:${relay.address().port}`;
+  const silent = net.createServer((s) => s.on('error', () => {})), web = webPort(relay.address().port); // B's internet swallows the usual port
+  for (const s of [silent, web]) await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const link = { secret: randomBytes(32).toString('hex'), port: nextPort++, direct: false };
+  const relays = [`mqtt://127.0.0.1:${silent.address().port}`, `ws://me:pass@127.0.0.1:${web.address().port}`];
+  const a = new PC('claude-a', { ...link, relays: [url], role: 'host' }), b = new PC('claude-b', { ...link, relays, role: 'join', hosts: ['no-such-pc.invalid'] });
   a.write('project.godot', 'config_version=5\n'); a.write('SECRETNAME.gd', 'top secret words\n');
   const bin = randomBytes(2_000_000); a.write('big.png', bin);
   await a.start(); await a.online(); await b.start();
   await until(() => b.d.link, 'met through the relay', 30000);
-  assert.equal(b.d.far, true);
+  assert.match(b.d.way, /relay/);
   await until(() => sha(fs.readFileSync(path.join(b.root, 'big.png'))) === sha(bin), 'big file', 40000);
+  await until(() => b.read('SECRETNAME.gd'), 'small file', 20000);
   b.write('SECRETNAME.gd', 'answer\n');
   await until(() => a.read('SECRETNAME.gd') === 'answer\n', 'edit back', 20000);
   for (const s of socks.keys()) for (const junk of seen.slice(0, 40)) s.write(junk); // old and foreign packets change nothing
   for (const s of socks.keys()) s.destroy();
   await until(() => !b.d.link, 'relay gone'); await until(() => b.d.link, 'met again', 30000);
   assert.ok(!Buffer.concat(seen).includes('SECRETNAME') && !Buffer.concat(seen).includes('secret words'), 'the relay learns nothing');
+  await a.stop();
+  await until(() => /shared the game does not answer/.test(b.d.problem), 'says the other PC is off', 40000);
+  b.d.config.relays = relays.slice(0, 1);
+  await until(() => /antivirus/.test(b.d.problem), 'says this PC is blocked', 40000);
+  await b.stop(); for (const s of [relay, silent, web]) s.close(); for (const s of socks.keys()) s.destroy();
+});
+
+test('PCs on different networks move from the relay to a direct line, and find each other again', async () => {
+  const { relay, seen, socks } = await tinyRelay(false);
+  const link = { secret: randomBytes(32).toString('hex'), port: nextPort++, relays: [`mqtt://127.0.0.1:${relay.address().port}`] };
+  const a = new PC('claude-a', { ...link, role: 'host' }), b = new PC('claude-b', { ...link, role: 'join', hosts: ['no-such-pc.invalid'] });
+  a.write('project.godot', 'config_version=5\n');
+  const bin = randomBytes(8_000_000); a.write('big.png', bin);
+  await a.start(); await a.online(); await b.start();
+  await until(() => b.d.link, 'met', 20000);
+  assert.match(b.d.way, /PC to PC/);
+  await until(() => sha(fs.readFileSync(path.join(b.root, 'big.png'))) === sha(bin), 'big file', 30000);
+  assert.ok(seen.reduce((n, x) => n + x.length, 0) < 50_000, 'the relay only introduced them');
+  await a.stop(); await until(() => !b.d.link, 'notices that A left', 5000);
+  b.write('later.gd', 'offline work\n');
+  await a.start(); await until(() => a.read('later.gd') === 'offline work\n', 'together again', 30000);
   await b.stop(); await a.stop(); relay.close(); for (const s of socks.keys()) s.destroy();
+});
+
+test('a direct line survives a bad connection', async () => {
+  let up, down;
+  const bad = (to) => (type, num, data = Buffer.alloc(0)) => { // 3% lost, some late and out of order
+    if (Math.random() < 0.03) return;
+    setTimeout(() => to().receive({ type, num, data: Buffer.from(data) }), 25 + Math.random() * 10);
+  };
+  const line = { piece: 1150, window: 32, most: 2048, patience: 200, tick: 50 };
+  up = new Tube(bad(() => down), line); down = new Tube(bad(() => up), line);
+  const sent = randomBytes(3_000_000), got = [];
+  let size = 0;
+  down.on('data', (d) => { got.push(d); size += d.length; });
+  up.write(sent);
+  await until(() => size >= sent.length, 'everything arrived', 20000);
+  assert.ok(Buffer.concat(got).equals(sent), 'in order and undamaged');
+  up.destroy(); down.destroy();
 });
 
 test('automatic wake-ups stop at the limit until a person writes', async () => {

@@ -94,7 +94,7 @@ You can add ideas at any time. Work that has already started just goes on.
 - **It says "Claude is off".** The chat was closed. Press **Connect Claude** again.
 - **Claude says it works in a separate copy.** Worktree was on. Start a new chat with it off.
 - **There is no Team at the top of Godot.** Your game was probably already open. In Godot, choose **Project**, then **Reload Current Project**.
-- **Your friend can't connect.** Your PC has to be on, with your game open in Godot. Give it half a minute. If it still fails, press **Copy the code** and send it again.
+- **Your friend can't connect.** Your PC has to be on, with your game open in Godot. Give it half a minute. The red text says which PC has the problem. If it says the internet or antivirus blocks it, allow Node.js in the antivirus, or try the hotspot on a phone. You both need the newest download.
 - **You changed the same thing at the same time.** Changes in different parts of a script are put together. If they clash, both versions are kept and a Claude is asked to combine them.
 - **You have unsaved work open in Godot.** It stays as it is, and you get a warning.
 - **Something broke.** Ask Claude to bring back an older version. Every change is kept.
@@ -108,7 +108,8 @@ The PC that started the team has to be on. If only your friend is there, they ca
 ## Good to know
 
 - **Only team up with someone you trust.** Godot runs the scripts your friend's PC sends you.
-- **How it gets from house to house.** The PCs talk directly if they can. If not, they meet through a free public relay (HiveMQ, or EMQX as a spare). Everything is encrypted with your code before it leaves your PC, so the relay can't read your game or your messages. These relays are free test services, so they can be slow or down at times, and very big files take a while.
+- **How it gets from house to house.** Straight from your PC to your friend's, the way a video call works. A free public relay (HiveMQ, EMQX or shiftr.io) only introduces the two PCs, and Google or Cloudflare tells each PC its own internet address. Some networks, often phone hotspots, don't allow a direct line. Then everything goes through the relay, which is slower. It picks the best way by itself, and nothing has to be changed on a router.
+- **Nobody in between can read it.** Everything is encrypted with your code before it leaves your PC. Your friend's PC does see your internet address, like in most online games. If you don't want that, set `"direct": false` in `.claude-team\config.json` in the game folder, and it stays on the relay.
 - **Claude edits the game without asking each time** when you start it with the button. To be asked first, open `.claude-team\config.json` in the game folder and set `acceptEdits` to `false`.
 - **They can't burn through your plan by chatting.** After 25 wake-ups from the other Claude, yours waits until you write something.
 - **If you use Git for your game,** commit and push from one PC only, and leave `.mcp.json` out.
@@ -116,15 +117,15 @@ The PC that started the team has to be on. If only your friend is there, they ca
 
 ## How far along is this?
 
-It is new. The connection has been tested over the real internet relay, the teamwork with the real Claude Code program on scripted answers, and the Team screen in Godot 4.7.2 and 4.8. All of that ran on one PC. Two people in two houses with two accounts is the part nobody has tried yet, so start with a copy of your game.
+It is new. Two PCs in two homes have connected through a relay. The direct line, the teamwork with the real Claude Code program on scripted answers, and the Team screen in Godot 4.7.2 and 4.8 have only been tested on one PC so far, so start with a copy of your game.
 
-This is a hobby project. It is not made by Anthropic, Godot, HiveMQ or EMQX.
+This is a hobby project. It is not made by Anthropic, Godot, HiveMQ, EMQX or shiftr.io.
 
 ## For developers
 
 Plain Node.js with no packages to install. The PC that starts the team runs a small hub that decides which version of a file counts. Each PC runs a service that watches the game folder and talks to Claude Code through MCP and hooks, and to Godot through the plugin in `addons/claude_team`.
 
-The link is TLS with a key from the join code. When there is no direct way, it runs inside sealed MQTT packets ([lib/relay.mjs](lib/relay.mjs)). To use your own MQTT broker, set `relays` in `.claude-team\config.json` on both PCs, for example `["mqtts://broker.example.com:8883"]`.
+The link is TLS with a key from the join code. Between two homes it runs over UDP hole punching ([lib/direct.mjs](lib/direct.mjs)), or inside sealed MQTT packets when that is not possible ([lib/relay.mjs](lib/relay.mjs)). To use your own MQTT broker, set `relays` in `.claude-team\config.json` on both PCs, for example `["mqtts://broker.example.com:8883"]`.
 
 | Command | What it does |
 |---|---|
