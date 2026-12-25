@@ -220,6 +220,18 @@ test('a newer app brings its Team screen to a game that has an old one', async (
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('unpacking a newer version over the old one also renews Claude\'s settings, once', async () => {
+  const root = path.join(temp, randomUUID()), at = (...p) => path.join(root, ...p), json = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+  fs.mkdirSync(root); fs.writeFileSync(at('project.godot'), 'config_version=5\n');
+  await setup(root, { role: 'host', port: nextPort++ });
+  const settings = at('.claude', 'settings.local.json'), config = at('.claude-team', 'config.json');
+  const forget = () => { const s = json(settings); s.permissions.allow = ['Bash(git status)']; fs.writeFileSync(settings, JSON.stringify(s)); };
+  forget(); await repair(root);
+  assert.deepEqual(json(settings).permissions.allow, ['Bash(git status)'], 'the same version leaves what the user changed alone');
+  fs.writeFileSync(config, JSON.stringify({ ...json(config), build: 'old' })); await repair(root);
+  assert.deepEqual(json(settings).permissions.allow, ['Bash(git status)', 'mcp__claude-team__*', 'WebSearch']);
+});
+
 test('the app itself is never taken for a game', async () => {
   const app = path.resolve(import.meta.dirname, '..');
   await assert.rejects(setup(app, { role: 'host' }), /Pick your game/);
