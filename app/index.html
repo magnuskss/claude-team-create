@@ -104,11 +104,51 @@
   .plain::before { left: 12px; top: 15px; width: 10px; height: 16px; color: var(--sun); }
   .plain:hover, .plain:focus-visible { background: #343a78; padding-left: 30px; padding-right: 6px; }
   .plain:focus-visible { outline: 3px solid var(--sun); outline-offset: -6px; }
-  .go + .plain, .projects + .plain, p + .plain { margin-top: 15px; }
+  .go + .plain, .projects + .plain, p + .plain, .side .plain + .plain { margin-top: 15px; }
   .note { margin-top: 18px !important; color: var(--mint) !important; white-space: pre-line; }
   .note:empty { display: none; }
   .note.bad { color: #ffb3a7 !important; }
   .note:not(:empty)::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 12px; background: currentColor; }
+
+  /* Live: who asked what, what each Claude does now, its checklist, and everything that happened. */
+  #live { display: grid; grid-template-columns: 1fr 1fr; gap: 21px; margin: 21px 9px 0; }
+  #live:empty { display: none; }
+  .bar, .log { grid-column: 1 / -1; }
+  .bar { background: var(--box); padding: 15px 21px 18px; clip-path: var(--step); }
+  .bar p { margin: 0 0 12px; display: flex; justify-content: space-between; }
+  .bar div { display: flex; gap: 3px; height: 21px; }
+  .bar i { flex: 1; min-width: 2px; background: var(--wall); box-shadow: inset 0 -3px var(--mine); }
+  .bar .done { background: var(--mine); box-shadow: inset 0 3px #fff6, inset 0 -6px #0003; }
+  .bar .new { animation: stamp .3s steps(4) backwards; }
+  .side { min-width: 0; padding: 18px 21px 21px; background: var(--box); clip-path: var(--step); box-shadow: inset 0 6px var(--mine, var(--rim)); }
+  .side h2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin: 6px 0 9px; color: var(--mine); }
+  .side h2 small { font-size: 20px; color: var(--dusk); }
+  .side .plain { display: block; }
+  .side p { margin-top: 9px; overflow-wrap: anywhere; }
+  .side .asked { padding: 6px 12px 9px; background: var(--wall); }
+  .side .asked, .side .says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .side .says { color: var(--dusk); }
+  .side .doing { color: var(--sun); }
+  .side .doing::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 12px; background: currentColor; animation: beat2 1s steps(2) infinite; }
+  @keyframes beat2 { 50% { opacity: .2; } }
+  .task { margin-top: 15px; padding-top: 12px; border-top: 3px solid var(--wall); }
+  .task > b { display: flex; justify-content: space-between; gap: 12px; font-weight: 400; overflow-wrap: anywhere; }
+  .task > b small { flex: none; font-size: 20px; color: var(--dusk); }
+  .task.done > b { color: var(--mint); }
+  .task ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .task li { position: relative; padding-left: 30px; overflow-wrap: anywhere; }
+  .task li::before { content: ""; position: absolute; left: 0; top: 7px; width: 18px; height: 18px; background: var(--deep); box-shadow: inset 0 0 0 3px var(--rim); }
+  .task li.done { color: var(--dusk); }
+  .task li.done::before { background: var(--mint); box-shadow: inset 0 0 0 3px var(--mint); content: "\2713"; color: var(--deep); line-height: 18px; text-align: center; }
+  .task li.now::before { box-shadow: inset 0 0 0 3px var(--sun); }
+  .log { background: var(--box); padding: 18px 21px; clip-path: var(--step); }
+  .log ol { list-style: none; margin: 9px 0 0; padding: 0; max-height: 420px; overflow: auto; scrollbar-color: var(--rim) var(--deep); }
+  .log li { display: grid; grid-template-columns: 60px 150px 1fr; gap: 12px; padding: 6px 6px 6px 0; border-top: 3px solid var(--wall); }
+  .log time { color: #9a95c8; }
+  .log b { font-weight: 400; color: var(--mine, var(--dusk)); }
+  .log span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  .log .thinks span, .log .does span { color: var(--dusk); }
+  .mine-a { --mine: var(--a); } .mine-b { --mine: var(--b); }
 
   .fresh { animation: rise .22s steps(4) both; }
   .fresh .word { animation: show .01s both; }
@@ -123,6 +163,7 @@
   }
   @media (max-width: 679px) {
     .box { padding: 24px 21px 21px; } .choices { grid-template-columns: 1fr; } h1 { font-size: 30px; line-height: 33px; }
+    #live { grid-template-columns: 1fr; } .log li { grid-template-columns: 60px 1fr; } .log span { grid-column: 1 / -1; }
     .steps { flex-direction: column; gap: 9px; } .steps li::after { display: none; } .logo { font-size: 50px; } .go { padding-left: 39px; padding-right: 24px; } .go::before { left: 12px; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -137,6 +178,7 @@
 </div>
 <main>
   <section class="box" id="box"><div id="view"></div><p class="note" id="note" role="status"></p></section>
+  <div id="live"></div>
   <div class="more" id="more"></div>
 </main>
 <script id="scene">
@@ -497,7 +539,7 @@ function stage(agents, talking) {
     const agent = agents?.[i], plate = $(id);
     plate.classList.toggle('on', !!agent?.online);
     plate.children[0].textContent = !agents ? '' : agent?.me ? 'You' : 'Friend';
-    plate.children[1].textContent = !agents ? '' : !agent?.online ? 'Not here yet' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off';
+    plate.children[1].textContent = !agents ? '' : !agent?.online ? 'Not here yet' : agent.deaf ? 'Claude is asleep' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off';
   }
   $('stage').setAttribute('aria-label', agents ? agents.map((x) => `${x.me ? 'Your PC' : 'Your friend\'s PC'}: ${x.online ? 'on' : 'off'}, Claude ${x.state}`).join('. ') : 'Claude Team Create. A city at night');
   if (calm.matches) paint();
@@ -514,6 +556,81 @@ addEventListener('keydown', (e) => {
 
 /** Text that appears word by word when a new screen opens. */
 const spoken = (tag, text) => el(tag, {}, ...text.split(/(?<= )/).map((w, i) => { const s = el('span', { className: 'word', textContent: w }); s.style.animationDelay = `${150 + i * 28}ms`; return s; }));
+
+const copyCode = (label) => plain(label, 'Copying', async () => { await navigator.clipboard.writeText((await call('invite')).code); note('The code is copied. Send it to your friend. Whoever has the code can change your game.'); });
+
+// ---- live: what everybody asks, says and does ----
+
+const NOBODY = { name: '', online: false, state: 'offline' };
+let ticked = null;
+/** Agent names as the person reading knows them. */
+function called(name) {
+  const agent = state.agents.find((a) => a.name === name);
+  return agent?.me ? 'Your Claude' : agent ? 'Friend\'s Claude' : 'Team';
+}
+const plainNames = (text) => state.agents.reduce((t, a) => t.replaceAll(a.name, called(a.name)), text);
+const side = (name) => ['mine-a', 'mine-b'][state.agents.findIndex((a) => a.name === name)] ?? '';
+
+function progressBar(tasks) {
+  const parts = tasks.flatMap((t) => (t.steps?.length ? t.steps.map((s, i) => ({ id: `${t.id}.${i}`, done: s.done, by: t.assignee, text: s.text })) : [{ id: `${t.id}`, done: t.status === 'completed', by: t.assignee, text: t.title }]));
+  if (!parts.length) return null;
+  const done = parts.filter((p) => p.done), before = ticked;
+  ticked = new Set(done.map((p) => p.id));
+  return el('section', { className: 'bar' }, el('p', {}, el('span', { textContent: `${done.length} of ${parts.length} steps done` }), el('span', { textContent: `${Math.floor(done.length / parts.length * 100)}%` })),
+    el('div', { role: 'progressbar', 'aria-label': 'Steps done', 'aria-valuenow': done.length, 'aria-valuemin': 0, 'aria-valuemax': parts.length },
+      ...parts.map((p) => el('i', { className: `${side(p.by)}${p.done ? ' done' : ''}${p.done && before && !before.has(p.id) ? ' new' : ''}`, title: p.text }))));
+}
+
+function taskCard(t) {
+  const steps = t.steps ?? [], now = t.status === 'in_progress' ? steps.findIndex((s) => !s.done) : -1;
+  const word = { planned: 'Next', in_progress: steps.length ? `${steps.filter((s) => s.done).length}/${steps.length}` : 'Now', blocked: 'Stuck', completed: 'Done' }[t.status];
+  return el('div', { className: `task${t.status === 'completed' ? ' done' : ''}` }, el('b', {}, el('span', { textContent: t.title }), el('small', { textContent: word })),
+    t.status === 'blocked' && t.note ? el('p', { textContent: plainNames(t.note) }) : null,
+    steps.length && t.status !== 'completed' ? el('ul', {}, ...steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '', textContent: s.text }))) : null);
+}
+
+function person(agent, tasks, i) {
+  const friend = !agent.me && state.guide.friend, working = agent.online && agent.state === 'working';
+  if (friend && !agent.asked && !tasks.length) {
+    return el('section', { className: 'side' }, el('h2', { textContent: friend.title }), el('p', { textContent: friend.text }), friend.button ? copyCode(friend.button) : null,
+      friend.button && !agent.name ? plain('Save this app for your friend', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file too. They import it in Godot, just like you did.'); }) : null);
+  }
+  return el('section', { className: `side mine-${'ab'[i]}` },
+    el('h2', {}, agent.me ? 'You' : 'Friend', el('small', { textContent: !agent.online ? 'Not here' : agent.deaf ? 'Claude is asleep' : { working: 'Claude is working', idle: 'Claude is ready' }[agent.state] ?? 'Claude is off' })),
+    el('p', { className: 'asked', textContent: agent.asked || (agent.me ? 'Write above what you want to build.' : 'Your friend has not asked for anything yet.'), title: agent.asked ?? '' }),
+    working ? el('p', { className: 'doing', textContent: agent.activity || 'Thinking' }) : null,
+    agent.says ? el('p', { className: 'says', textContent: agent.says, title: agent.says }) : null,
+    ...tasks.map(taskCard));
+}
+
+function happened() {
+  const rows = state.live.map((r) => ({ ...r }));
+  for (const m of state.messages) {
+    const words = m.kind === 'idea' && m.text.slice(m.text.indexOf(' wrote: ') + 8); // already in the live rows, unless that PC has an older version
+    if (words && rows.some((r) => r.by === m.from && r.kind === 'user' && r.text === words.slice(0, 1000))) continue;
+    rows.push({ at: m.at, by: m.from, kind: words ? 'user' : 'tells', text: words || plainNames(m.text) });
+  }
+  return rows.sort((a, b) => b.at - a.at).slice(0, 80);
+}
+
+let shownLive = '';
+function showLive() {
+  const on = state && !state.home && (state.guide.id === 'goal' || state.live.length || state.tasks.length);
+  const key = on ? JSON.stringify([state.agents, state.tasks, state.round, state.live, state.messages, state.guide.friend]) : '';
+  if (key === shownLive) return;
+  shownLive = key;
+  if (!on) return $('live').replaceChildren();
+  const tasks = state.tasks.filter((t) => state.round.includes(t.id)), rows = happened(), at = document.querySelector('.log ol')?.scrollTop ?? 0;
+  const pair = state.agents.length > 1 ? state.agents.slice(0, 2) : [...state.agents, NOBODY], free = tasks.filter((t) => !t.assignee);
+  $('live').replaceChildren(...[progressBar(tasks), ...pair.map((a, i) => person(a, tasks.filter((t) => t.assignee === a.name), i)),
+    free.length ? el('section', { className: 'log' }, el('h2', { textContent: 'Free to take' }), ...free.map(taskCard)) : null,
+    rows.length ? el('section', { className: 'log' }, el('h2', { textContent: 'What happened' }), el('ol', { tabIndex: 0, 'aria-label': 'What happened, newest first' }, ...rows.map((r) => {
+      const me = state.agents.find((a) => a.name === r.by)?.me;
+      return el('li', { className: `${r.kind} ${side(r.by)}` }, el('time', { textContent: new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), el('b', { textContent: r.kind === 'user' ? (me ? 'You' : 'Friend') : called(r.by) }), el('span', { textContent: r.text }));
+    }))) : null].filter(Boolean));
+  const list = document.querySelector('.log ol');
+  if (list) list.scrollTop = at;
+}
 
 /** Each screen gives what goes in the box, and the small buttons under it. */
 const views = {
@@ -553,27 +670,20 @@ const views = {
     const g = state.guide.id === 'claude' && !state.claude
       ? { ...state.guide, title: 'Install Claude Code first', text: 'A page opens that shows how. This step moves on by itself when it is installed.' } : state.guide;
     const now = g.steps.findIndex((s) => !s.done);
-    const box = [el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label))),
-      spoken('h1', g.title), spoken('p', g.text)];
+    const box = [now < 0 ? null : el('ol', { className: 'steps' }, ...g.steps.map((s, i) => el('li', { className: s.done ? 'done' : i === now ? 'now' : '' }, el('b', { textContent: s.done ? '\u2713' : i + 1 }), s.label))),
+      spoken('h1', g.title), spoken('p', g.text)].filter(Boolean);
     const more = [];
-    if (g.id === 'invite') {
-      const code = el('textarea', { className: 'field code', rows: 3, readOnly: true, 'aria-label': 'Code for your friend' });
-      call('invite').then((r) => { code.value = r.code; }).catch((e) => note(e.message, true));
-      code.onfocus = () => code.select();
-      box.push(code, go(g.button, 'Copying', async () => { await navigator.clipboard.writeText(code.value); note('Copied. Send it to your friend. Whoever has the code can change your game.'); }));
-      more.push(plain('Save this app for your friend', 'Packing', async () => { await call('pack'); note('Saved in Downloads as "Claude Team Create.zip". Send that file too. They import it in Godot, just like you did.'); }));
-    }
     if (g.id === 'claude') {
       box.push(state.claude ? go(g.button, 'Opening', async () => { await call('start_claude'); note('Claude is opening. This page moves on when it is connected.'); await new Promise((r) => setTimeout(r, 4000)); })
         : go('Install Claude Code', 'Opening', async () => { await call('link', { to: 'claude' }); }));
       if (state.both) more.push(plain('Use a Claude Code window instead', 'Opening', async () => { await call('start_claude', { terminal: true }); note('Look for the new window. This page moves on when Claude is connected.'); }));
     }
     if (g.id === 'goal') {
-      const goal = el('textarea', { className: 'field', rows: 3, placeholder: g.input, 'aria-label': g.title });
+      const goal = el('textarea', { className: 'field', rows: now < 0 ? 1 : 3, placeholder: g.input, 'aria-label': g.title });
       box.push(goal, go(g.button, 'Sending', async () => { await call('user_message', { text: goal.value }); goal.value = ''; note('Sent to Claude on this PC.'); }));
     }
     if (!state.godot) box.push(el('p', { className: 'hint', textContent: 'No Team at the top of Godot? Choose Project, then Reload Current Project.' }));
-    if (state.host && g.id !== 'invite') more.push(plain('Copy the code', 'Copying', async () => { await navigator.clipboard.writeText((await call('invite')).code); note('Copied. Send it to your friend. Whoever has the code can change your game.'); }));
+    if (state.host) more.push(copyCode('Invite a friend'));
     more.push(plain('Open Godot', 'Opening', async () => { await call('open_godot'); note('Godot is opening. Your team is on the Team screen, at the top.'); }),
       plain('Use another game', 'Closing', async () => { await call('leave'); screen = 'home'; }));
     return [box, more];
@@ -587,18 +697,19 @@ async function refresh() {
   if (busy) return;
   const name = !state.home ? 'team' : !state.git ? 'need_git' : screen === 'team' ? 'home' : screen;
   stage(state.home ? null : state.agents, state.planning);
-  const done = state.home ? null : state.guide.steps.filter((s) => s.done).length;
+  const done = state.home ? null : state.guide.steps.filter((s) => s.done).length + state.tasks.filter((t) => t.status === 'completed').length;
+  showLive();
   if (finished !== null && done > finished) celebrate(); // not for steps that were done before the window opened
   finished = done;
   document.title = state.home ? 'Claude Team Create' : `${state.project} - Claude Team Create`;
   // Redraw only when the step changes, so typing is never interrupted.
-  const key = name === 'team' ? JSON.stringify([state.guide, state.claude, state.both, state.godot]) : name + (name === 'join_where' ? join.folder : '');
+  const key = name === 'team' ? JSON.stringify([{ ...state.guide, friend: 0 }, state.claude, state.both, state.godot]) : name + (name === 'join_where' ? join.folder : '');
   if (key === shown) return;
   const step = name === 'team' ? state.guide.id + state.guide.title : name;
   if (step !== lastStep) note(''); // a hint for the previous step would only confuse
   const fresh = step !== lastStep;
   lastStep = step;
-  const typed = document.querySelector('textarea:not([readonly])')?.value;
+  const old = document.querySelector('textarea'), typed = old?.value, caret = old === document.activeElement && old ? old.selectionStart : -1;
   shown = key;
   if (name === 'team') screen = 'team';
   const [box, more = []] = views[name]();
@@ -606,11 +717,12 @@ async function refresh() {
   $('more').replaceChildren(...more);
   if (fresh) for (const id of ['box', 'more']) { $(id).classList.remove('fresh'); void $(id).offsetWidth; $(id).classList.add('fresh'); }
   else for (const id of ['box', 'more']) $(id).classList.remove('fresh');
-  const field = document.querySelector('textarea:not([readonly])');
+  const field = document.querySelector('textarea');
   if (field && typed) field.value = typed;
+  if (field && caret >= 0) { field.focus(); field.setSelectionRange(caret, caret); }
 }
 refresh();
-setInterval(refresh, 1000);
+setInterval(refresh, 500);
 requestAnimationFrame(loop);
 </script>
 </body>

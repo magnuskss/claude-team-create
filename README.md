@@ -1,8 +1,8 @@
 # Claude Team Create
 
-Build a Godot game with a friend. Two PCs, two houses, two Claudes, one game.
+Build a Godot game with a friend. Two PCs, two houses, two Claudes, one game. Or start alone and invite your friend later.
 
-You each talk to your own Claude Code, on your own account. The two Claudes hear what you both want, talk it over, make one plan and split the work. When one changes a file, the other PC has it in about a quarter of a second.
+You each talk to your own Claude Code, on your own account. The two Claudes hear what you both want, talk it over, make one plan and split the work. When one changes a file, the other PC has it in about a tenth of a second on a normal home connection. You both see live what the other one asked for, what each Claude is doing and what comes next.
 
 ![The Team screen in Godot, with both Claudes working](docs/godot.png)
 
@@ -40,13 +40,14 @@ One of you has the game, or makes a new empty project in Godot. That is **you** 
 
 1. Press **Get started**, then **Start a team**, and pick your game.
 2. Connect your Claude, as shown below.
-3. Press **Copy the code** and send it to your friend.
+3. Write what you want to build. You can start alone.
+4. Whenever you want, press **Copy the code** and send it to your friend.
 
 ![First screen: Start a team or Join a team](docs/home.png)
 
 The code is a password. Whoever has it can read and change your game, so send it privately.
 
-![The code for your friend, with a big Copy the code button](docs/code.png)
+![Building alone, with a Copy the code button to invite a friend](docs/code.png)
 
 ### Your friend
 
@@ -75,9 +76,31 @@ You can also do it by hand: start a new chat in the **Code** tab, choose your ga
 1. Press **Open Godot**. Your game opens. Click **Team** at the top.
 2. Write what you want to make and press **Start building**. You can both do this.
 
-![Both PCs connected, and a box to write what to build](docs/goal.png)
-
 Not sure what to do? The app and the Team screen always show the next step.
+
+## See everything live
+
+![Both people side by side, with checklists and a progress bar](docs/live.png)
+
+You both see the same thing, in the app and on the Team screen in Godot:
+
+- **What each of you asked for**, in your own words.
+- **What each Claude does right now**, what it says, and its thoughts when Claude Code writes them down.
+- **A checklist for every task**, and what comes next. Claude ticks a step when it is done.
+- **One progress bar.** Every block is one step, in the colour of whoever does it.
+- **What happened**, line by line.
+
+## Where the files are
+
+| | You, with the game | Your friend |
+|---|---|---|
+| The game | Stays in the folder it is already in | A new folder in **Documents**, with the name of your game. The app shows where before it copies |
+| The tool | The folder you picked when you imported the zip | The same, on their PC |
+
+- Each of you opens **the game folder** in Godot and in Claude. Don't build inside the Claude Team Create folder, that is only the tool.
+- You never send files yourself. Save, or let Claude save, and the file is on the other PC right after. Godot loads it again by itself.
+- Both PCs have the whole game, so you can always open and play it.
+- Keep the game out of OneDrive, Dropbox and Google Drive, or two programs move the same files. If Documents is in OneDrive on your friend's PC, they press **Use another folder** when they join and pick an empty one, such as `C:\Games\MyGame`.
 
 ## How the two Claudes work together
 
@@ -86,12 +109,23 @@ Not sure what to do? The app and the Team screen always show the next step.
 3. **They split it.** Each Claude gets its own tasks and its own files. A file can't be in both.
 4. **They stay out of each other's way.** While one works on a file, the other is refused and has to ask or wait.
 5. **They keep talking** when something one of them makes is needed by the other.
+6. **They hear exactly what changed.** Not just "drone.gd changed", but "shoot(at) is now shoot(at, power), still used in hud.gd line 4". A message never arrives before the file it is about.
+7. **They show that they understood.** A Claude that agrees to a plan says in its own words what it will make. Names that both sides build on are written into the plan, and a task can't be finished while the code says something else.
+8. **No question gets lost.** Before a Claude stops, it is reminded of questions it has not answered and work it has not finished.
+9. **They check the game.** Claude can open every script and scene and play the game for 3 seconds without a window. It sees every error, and who is working on that part. Your saved games are not touched.
+10. **They use what each PC has.** Each Claude uses its own skills, looks things up online and says in the plan what it is good at. What they find out goes into `team-notes` in the game folder, so nobody has to look it up twice.
+11. **They don't read everything again.** A map of the game shows every function, signal and scene in a few lines, so they only open the part they need. That saves your plan limits.
 
 You can add ideas at any time. Work that has already started just goes on.
+
+### Alone
+
+It works the same with one Claude. It makes a plan with small steps, ticks them off, checks the game and is reminded if something is left half done. The notes help you too: a new chat knows what was decided in the last one.
 
 ## If something goes wrong
 
 - **It says "Claude is off".** The chat was closed. Press **Connect Claude** again.
+- **It says "Claude is asleep".** The chat is open but does not listen, for example because you stopped Claude in the middle. Write something there, such as "go on". Until then, the other Claude knows not to wait for it.
 - **Claude says it works in a separate copy.** Worktree was on. Start a new chat with it off.
 - **There is no Team at the top of Godot.** Your game was probably already open. In Godot, choose **Project**, then **Reload Current Project**.
 - **Your friend can't connect.** Your PC has to be on, with your game open in Godot. Give it half a minute. The red text says which PC has the problem. If it says the internet or antivirus blocks it, allow Node.js in the antivirus, or try the hotspot on a phone. You both need the newest download.
@@ -103,14 +137,18 @@ You can add ideas at any time. Work that has already started just goes on.
 
 Open the game in Godot on both PCs. They find each other again. Then press **Connect Claude**.
 
-The PC that started the team has to be on. If only your friend is there, they can still work, and it is put together when you are back.
+To build together, the PC that started the team has to be on. If only your friend is there, they can still work, and it is put together when you are back.
+
+When you download a newer version, both of you do it. Open the app once, then start a new Claude chat with **Connect Claude**, so Claude gets the new tools too.
 
 ## Good to know
 
-- **Only team up with someone you trust.** Godot runs the scripts your friend's PC sends you.
+- **Only team up with someone you trust.** Godot runs the scripts your friend's PC sends you, also when Claude checks the game.
 - **How it gets from house to house.** Straight from your PC to your friend's, the way a video call works. A free public relay (HiveMQ, EMQX or shiftr.io) only introduces the two PCs, and Google or Cloudflare tells each PC its own internet address. Some networks, often phone hotspots, don't allow a direct line. Then everything goes through the relay, which is slower. It picks the best way by itself, and nothing has to be changed on a router.
+- **Only what changed is sent.** A small change in a big scene is a few bytes, and a big picture on its way does not hold up scripts or messages.
 - **Nobody in between can read it.** Everything is encrypted with your code before it leaves your PC. Your friend's PC does see your internet address, like in most online games. If you don't want that, set `"direct": false` in `.claude-team\config.json` in the game folder, and it stays on the relay.
-- **Claude edits the game without asking each time** when you start it with the button. To be asked first, open `.claude-team\config.json` in the game folder and set `acceptEdits` to `false`.
+- **Your friend sees what you write to Claude** in the chat for this game, and what your Claude answers. They don't see your other chats, the commands Claude runs, or the names of files outside the game. Don't write passwords there.
+- **Claude edits the game without asking each time** when you start it with the button. It may also search the web without asking. To be asked before it edits, open `.claude-team\config.json` in the game folder and set `acceptEdits` to `false`.
 - **They can't burn through your plan by chatting.** After 25 wake-ups from the other Claude, yours waits until you write something.
 - **If you use Git for your game,** commit and push from one PC only, and leave `.mcp.json` out.
 - **Not shared:** `.git`, `.godot`, `.claude`, `.mcp.json`, anything in your `.gitignore`, and files over 100 MB.

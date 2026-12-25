@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { encodeCode, setup } from '../lib/setup.mjs';
-import { ensure } from '../lib/local.mjs';
+import { connect, ensure } from '../lib/local.mjs';
 
 const CLAUDE = process.argv[2] ?? 'claude';
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claude-team-cc-')));
@@ -49,7 +49,7 @@ function claude(who, cwd) {
   return p;
 }
 async function until(check, what) {
-  for (let i = 0; i < 450; i++) { if (check()) return console.log(`ok  ${what}`); await wait(100); }
+  for (let i = 0; i < 450; i++) { if (await Promise.resolve().then(check).catch(() => false)) return console.log(`ok  ${what}`); await wait(100); }
   throw new Error(`timed out: ${what}`);
 }
 
@@ -79,9 +79,9 @@ try {
   await until(() => pb.log.includes('"type":"result"'), 'Claude B finished its turn and is idle');
 
   const boss = ['Write', { file_path: path.join(A, 'boss.gd'), content: 'extends Node2D\n\nvar health := 100\n' }];
-  script.b = [(s) => [`${T}agree_plan`, { id: /with id \\+"(p\d+)/.exec(s)[1] }], 'Agreed.', ['Read', { file_path: path.join(B, 'boss.gd') }], ['Edit', { file_path: path.join(B, 'boss.gd'), old_string: '100', new_string: '250' }], [`${T}send_message`, { text: 'boss health raised to 250' }], 'Reviewed.'];
-  script.a = [[`${T}team_status`, {}], boss, [`${T}propose_plan`, { plan: 'A builds the boss, B balances it', tasks: [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd'] }] }],
-    [`${T}wait_for_updates`, { seconds: 60 }], [`${T}accept_task`, { id: 1 }], boss, [`${T}release_files`, {}], [`${T}send_message`, { to: 'claude-b', text: 'boss.gd is ready, please balance it' }], 'Waiting for B.'];
+  script.b = [(s) => [`${T}agree_plan`, { id: /with id \\+"(p\d+)/.exec(s)[1], understood: 'A makes the boss, I balance it' }], 'Agreed.', ['Read', { file_path: path.join(B, 'boss.gd') }], ['Edit', { file_path: path.join(B, 'boss.gd'), old_string: '100', new_string: '250' }], [`${T}send_message`, { text: 'boss health raised to 250' }], 'Reviewed.'];
+  script.a = [[`${T}team_status`, {}], boss, [`${T}propose_plan`, { plan: 'A builds the boss, B balances it', tasks: [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd'], steps: ['Body', 'Health'] }] }],
+    [`${T}wait_for_updates`, { seconds: 60 }], [`${T}accept_task`, { id: 1 }], boss, [`${T}check_step`, { id: 1, done: [1] }], [`${T}release_files`, {}], [`${T}send_message`, { to: 'claude-b', text: 'boss.gd is ready, please balance it' }], 'Waiting for B.'];
   pa = claude('a', A);
   pa.say('make a boss');
   await until(() => seen.a.some((m) => m.includes('File ownership')), 'Claude A uses the MCP tools');
@@ -91,6 +91,10 @@ try {
   await until(() => seen.b.some((m) => m.includes('boss.gd is ready, please balance it')), 'A\'s message woke the idle Claude B');
   await until(() => fs.readFileSync(path.join(A, 'boss.gd'), 'utf8').includes('250'), 'Claude B edited the script Claude A wrote, and A\'s disk has the edit');
   await until(() => seen.a.some((m) => m.includes('boss health raised to 250')), 'B\'s answer reached Claude A');
+  const sees = (row) => async () => (await db.call('status')).live.some((r) => `${r.by} ${r.kind} ${r.text}` === row);
+  for (const row of ['claude-a user make a boss', 'claude-a does Writes boss.gd', 'claude-a says Waiting for B.', 'claude-b does Changes boss.gd', 'claude-b says Reviewed.']) await until(sees(row), `B's screen shows live: ${row}`);
+  assert.deepEqual((await db.call('status')).progress, { done: 1, total: 2 });
+  console.log('ok  the checklist and the progress bar moved');
   await wait(2000);
   await da.call('send_message', { to: 'claude-b', text: 'one more thing' });
   await wait(4000);
@@ -98,12 +102,22 @@ try {
   console.log('ok  the automatic wake-up limit holds');
   pb.say('hello');
   await until(() => seen.b.some((m) => m.includes('one more thing')), 'and the waiting message arrives when a person writes');
+  // The program restarts, for example for an update, while Claude is idle: it must still hear the team.
+  await until(() => db.call('status').then((s) => s.agents.find((x) => x.me).state === 'idle'), 'Claude B is idle again');
+  await db.call('shutdown');
+  await wait(500); // the old one needs a moment to stop
+  await until(async () => { const p = await connect(B); const s = await p.call('status'); if (!s.connected) { p.close(); return false; } db = p; return true; }, 'B\'s program came back by itself');
+  await wait(6500);
+  assert.ok(!(await db.call('status')).agents.find((x) => x.me).deaf, 'the idle Claude listens to the new program');
+  await da.call('send_message', { to: 'claude-b', text: 'still there after the update?' });
+  await until(() => seen.b.some((m) => m.includes('still there after the update?')), 'a message wakes Claude B after the restart');
   console.log('PASS');
 } catch (e) {
   console.error(`FAIL ${e.message}\n--- A\n${pa?.log.slice(-2500)}\n--- B\n${pb?.log.slice(-2500)}`);
   process.exitCode = 1;
 } finally {
   pa?.kill(); pb?.kill();
+  await wait(1500); // while a Claude is open, it starts the program again
   await Promise.allSettled([da?.call('shutdown'), db?.call('shutdown')]);
   await wait(1200);
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

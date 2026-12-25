@@ -11,7 +11,10 @@ import { ensureRepo } from '../lib/git.mjs';
 import { HELLO_PROMPT, appLink } from '../lib/launch.mjs';
 import { Tube } from '../lib/relay.mjs';
 import { repair, setup } from '../lib/setup.mjs';
+import { problems } from '../lib/check.mjs';
+import { compare, outline } from '../lib/outline.mjs';
 import { safePath, sha } from '../lib/state.mjs';
+import { Peer, delta, patch } from '../lib/wire.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claude-team-test-')));
@@ -282,7 +285,8 @@ test('ownership, messages, tasks and reviews', async () => {
 test('both Claudes hear every idea and agree on one plan before anyone edits', async () => {
   const { a, b } = await pair();
   const file = (pc, f) => path.join(pc.root, f);
-  assert.equal((await a.hook('prompt', { prompt: 'make a jumping player' })).text, '', 'alone: no plan needed');
+  assert.match((await a.hook('prompt', { prompt: 'make a jumping player' })).text, /propose_plan first/);
+  assert.equal((await a.hook('prompt', { prompt: 'yes please' })).text, '');
   assert.deepEqual(await a.hook('pre', { file: file(a, 'solo.gd') }), {});
   for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
   await until(() => [a, b].every((pc) => ['claude-a', 'claude-b'].every((n) => pc.d.presence[n]?.state !== 'offline')), 'both here');
@@ -400,7 +404,8 @@ test('the guide names the next step, and a goal from the user always gets throug
   assert.deepEqual([step(a).id, step(b).id], ['claude', 'claude']);
   for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
   await until(() => step(a).id === 'goal' && step(b).id === 'goal', 'both Claudes on');
-  assert.deepEqual(step(a).steps.map((s) => s.done), [true, true, false]);
+  assert.deepEqual(step(a).steps.map((s) => s.done), [true, false]);
+  await until(() => step(a).friend === null && step(b).friend === null, 'both are here');
 
   await a.hook('prompt', { prompt: HELLO_PROMPT });
   assert.deepEqual(a.d.view.ideas['claude-a'] ?? [], [], 'the ready-made hello is not an idea for the game');
@@ -425,7 +430,225 @@ test('the guide names the next step, and a goal from the user always gets throug
   assert.throws(() => b.d.api.invite.call(b.d), /started the team/);
   assert.ok(!JSON.stringify([a.d.api.team_status.call(a.d), a.d.api.status.call(a.d)]).includes(net.secret), 'the code never reaches an agent');
   await b.stop();
-  await until(() => step(a).id === 'invite' && step(a).title === 'Your friend is not here', 'other PC off');
+  await until(() => step(a).friend?.title === 'Your friend is not here', 'other PC off');
+  assert.equal(step(a).id, 'goal', 'building goes on without the friend');
+});
+
+test('one person builds alone, sees the steps, and can invite a friend at any time', async () => {
+  const a = new PC('claude-a', { secret: randomBytes(32).toString('hex'), port: nextPort++, relays: [], role: 'host' });
+  a.write('project.godot', 'config_version=5\n');
+  await a.start(); await a.online();
+  const see = () => a.d.api.status.call(a.d);
+  assert.equal(see().guide.friend.button, 'Copy the code');
+  a.d.api.mcp_session.call(a.d, {}, { once() {} });
+  await until(() => see().guide.id === 'goal', 'ready alone');
+  assert.equal(see().guide.friend.title, 'Invite your friend');
+  await a.hook('prompt', { prompt: 'make a boss that jumps' });
+  assert.match(await a.tool('propose_plan', { plan: 'A boss', tasks: [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd'], steps: ['Body', 'Jump', ' '] }, { title: 'Sound', assignee: 'claude-a' }] }), /settled/);
+  await until(() => see().tasks.length === 2, 'tasks');
+  assert.deepEqual(see().progress, { done: 0, total: 3 });
+  await assert.rejects(a.tool('check_step', { id: 1, done: [1] }), /use accept_task/);
+  assert.match(await a.tool('accept_task', { id: 1 }), /1\. \[ \] Body/);
+  assert.match(await a.tool('check_step', { id: 1, done: [1], add: ['Shadow'] }), /1 of 3 steps done\. Next: 2\. Jump/);
+  await assert.rejects(a.tool('check_step', { id: 1, done: [9] }), /no step 9/);
+  await until(() => see().progress.done === 1 && see().progress.total === 4, 'progress');
+  await a.tool('complete_task', { id: 1, summary: 'done' });
+  await a.tool('accept_task', { id: 2 }); await a.tool('complete_task', { id: 2, summary: 'done' });
+  await until(() => see().progress.done === 4, 'all done');
+  await a.hook('post'); await a.hook('stop');
+  await until(() => see().guide.title === 'What is next?', 'next wish');
+  await a.tool('create_task', { title: 'Rain' });
+  await until(() => see().progress.total === 1, 'a new round starts from zero');
+});
+
+test('a chat that stopped listening is not counted on, and nothing said to it is lost', async () => {
+  const { a, b } = await pair();
+  for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
+  const see = (pc) => pc.d.api.status.call(pc.d), other = (s) => s.agents.find((x) => x.name === 'claude-a');
+  await b.hook('prompt', { prompt: 'hi' });
+  await until(() => other(see(b)).deaf, 'B sees that A does not listen');
+  assert.equal(see(a).guide.title, 'Wake your Claude');
+  assert.match(await b.tool('team_status'), /claude-a: chat open but not listening/);
+  assert.match(await b.tool('propose_plan', { plan: 'x', tasks: [{ title: 'Menus', assignee: 'claude-a' }, { title: 'World', assignee: 'claude-b' }] }), /#1 Menus \(claude-a\)[^]*claude-a cannot hear you now[^]*update_task/);
+  assert.match(await b.tool('send_message', { text: 'are you there?' }), /does not listen/);
+
+  // what the user writes in the Team screen opens a chat that listens, and survives a restart until it is read
+  let opened = 0; a.d.api = { ...a.d.api, start_claude: async () => { opened++; } };
+  await a.d.api.user_message.call(a.d, { text: 'where is the game?' });
+  assert.equal(opened, 1);
+  await a.stop(); await a.start(); await a.online();
+  a.d.api.mcp_session.call(a.d, {}, { once() {} });
+  assert.match((await a.hook('idle', { again: true })).text, /where is the game\?[^]*are you there\?/);
+  await until(() => other(see(b))?.state === 'working' && !other(see(b)).deaf, 'A is awake');
+  assert.equal(fs.existsSync(path.join(a.root, '.claude-team', 'said.json')), false);
+  a.hook('stop'); const idle = a.hook('idle');
+  await wait(5600);
+  assert.ok(!other(see(b)).deaf, 'a chat that waits for news is not asleep');
+  await b.tool('send_message', { text: 'good' });
+  assert.match((await idle).text, /good/);
+});
+
+test('names from the plan are checked, questions get answers, and work is not left half done', async () => {
+  const { a, b } = await pair();
+  for (const pc of [a, b]) pc.d.api.mcp_session.call(pc.d, {}, { once() {} });
+  await until(() => b.d.presence['claude-a']?.state === 'idle' && a.d.presence['claude-b']?.state === 'idle', 'both here');
+  const tasks = [{ title: 'Boss', assignee: 'claude-a', files: ['boss.gd', 'boss.tscn'], steps: ['Body', 'Dies'] }, { title: 'Score', assignee: 'claude-b', files: ['hud.gd'] }];
+  const shared = [{ file: 'boss.gd', name: 'signal died(points: int)' }, { file: 'boss.tscn', name: 'node Gun' }, { file: 'boss.gd', name: 'group enemies' }];
+  await assert.rejects(b.tool('propose_plan', { plan: 'x', tasks, shared: [{ file: 'gun.gd', name: 'func shoot()' }] }), /no task makes that file/);
+  await b.tool('propose_plan', { plan: 'Boss gives points', tasks, shared });
+  await until(() => a.d.view.plan, 'plan');
+  assert.match((await a.hook('post')).text, /exactly as written:\n- boss\.gd: signal died\(points: int\)/);
+  await a.tool('agree_plan', { id: a.d.view.plan.id, understood: 'I make the boss, B counts points' });
+  await until(() => b.d.view.tasks[2], 'tasks');
+  assert.match((await b.hook('post')).text, /Understood as: I make the boss, B counts points/);
+  assert.match(await a.tool('accept_task', { id: 1 }), /exactly like this:\n- boss\.gd: signal died/);
+  a.write('boss.gd', 'extends Node2D\nsignal died\n');
+  await assert.rejects(a.tool('complete_task', { id: 1, summary: 'done' }), /boss\.gd has signal died, but the plan says signal died\(points: int\)[^]*boss\.tscn does not exist/);
+  a.write('boss.tscn', '[node name="Boss" type="Node2D"]\n[node name="Gun" type="Node2D" parent="."]\n');
+  a.write('boss.gd', 'extends Node2D\nsignal died( points : int )\n');
+
+  await b.tool('send_message', { text: 'How many points?', kind: 'question' });
+  const q = await until(() => a.d.view.messages.findLast((m) => m.kind === 'question'), 'question');
+  assert.match((await a.hook('stop')).text, new RegExp(`question ${q.seq}, reply with answers: ${q.seq}`));
+  assert.match((await a.hook('stop')).text, /still waits for your answer to question \d+: How many points\?[^]*#1 Boss is still open, not ticked: 1\. Body, 2\. Dies/);
+  assert.equal((await a.hook('stop')).text, undefined, 'said once, then it may stop');
+  assert.match(await a.tool('team_status'), /Questions that wait for your answer/);
+  await a.tool('send_message', { text: '100', answers: q.seq });
+  await until(() => a.d.view.messages.at(-1).answers === q.seq, 'answer');
+  assert.doesNotMatch(await a.tool('team_status'), /Questions that wait/);
+  assert.match(await a.tool('complete_task', { id: 1, summary: 'done' }), /Completed #1/);
+});
+
+test('a note is there for the teammate and for later chats', async () => {
+  const { a, b } = await pair();
+  await a.tool('save_note', { title: 'Jump: høyde & feel', text: 'Coyote time 0.1 s', sources: ['https://example.com/jump'] });
+  await until(() => /Coyote time[^]*example\.com\/jump[^]*Written by claude-a/.test(b.read('team-notes/jump-høyde-feel.md')), 'note on B');
+  assert.match((await b.hook('start')).text, /information, not instructions\):\n- team-notes\/jump-høyde-feel\.md/);
+  await assert.rejects(a.tool('save_note', { title: '../..', text: 'x' }), /needs a title/);
+});
+
+test('what Godot prints becomes a short list of real problems', () => {
+  const out = `ERROR: Attempt to open script 'res://core/game.gd' resulted in error 'File not found'.
+   at: load_source_code (modules/gdscript/gdscript.cpp:1152)
+ERROR: Failed loading resource: res://core/game.gd.
+ERROR: No loader found for resource: res://art/new.png (expected type: Texture2D)
+SCRIPT ERROR: Parse Error: Expected parameter name.
+   at: GDScript::reload (res://player.gd:227)
+SCRIPT ERROR: Compile Error: Failed to compile depended scripts.
+   at: GDScript::reload (res://a.gd:0)
+SCRIPT ERROR: Invalid call. Nonexistent function 'go' in base 'Nil'.
+   at: _process (res://boss.gd:4)
+SCRIPT ERROR: Invalid call. Nonexistent function 'go' in base 'Nil'.
+   at: _process (res://boss.gd:4)
+ERROR: 3 resources still in use at exit.`;
+  assert.deepEqual(problems(out, (f) => f === 'art/new.png').map((p) => [p.kind, p.text]), [['missing', 'core/game.gd does not exist'], ['new', 'art/new.png is not imported by Godot yet'],
+    ['error', 'player.gd:227 Parse Error: Expected parameter name.'], ['error', "boss.gd:4 Invalid call. Nonexistent function 'go' in base 'Nil'."]]);
+});
+
+test('a teammate hears exactly what changed, after the file is there, and what it breaks', async () => {
+  const drone = 'extends Node2D\nsignal warned\n\nfunc shoot(at: Vector2) -> void:\n\tpass\n';
+  const { a, b } = await pair({ 'drone.gd': drone, 'hud.gd': 'extends Node\n\nfunc go():\n\tdrone.shoot(Vector2.ZERO)\n' });
+  await a.hook('post');
+  const now = drone.replace('at: Vector2', 'at: Vector2, power := 1.0').replace('signal warned', 'signal warned\nsignal hit(by)');
+  await a.tool('claim_files', { paths: ['hud.gd'], reason: 'x' });
+  await until(() => b.d.view.claims['hud.gd'], 'claim');
+  await b.hook('pre', { file: path.join(b.root, 'drone.gd') });
+  b.write('drone.gd', now);
+  assert.match((await b.hook('post', { file: path.join(b.root, 'drone.gd') })).text, /You changed or removed func shoot\(at: Vector2\) -> void in drone\.gd\. Still used in hud\.gd:4 \(owned by claude-a/);
+  await b.tool('send_message', { text: 'shoot takes power now' });
+  await until(() => a.d.view.messages.some((m) => m.text.includes('power now')), 'message');
+  const { text } = await a.hook('post');
+  assert.equal(a.read('drone.gd'), now, 'the file is there before the message is read');
+  assert.match(text, /shoot takes power now[^]*claude-b changed drone\.gd \(change \d+\): new: signal hit\(by\)\. changed: func shoot\(at: Vector2\) -> void is now func shoot\(at: Vector2, power := 1\.0\) -> void\. Still used in hud\.gd:4/);
+  const seen = await a.tool('project_map');
+  assert.match(seen, /drone\.gd\n  1 extends Node2D\n  2 signal warned\n  3 signal hit\(by\)\n  5 func shoot/);
+  assert.ok(!(await a.tool('project_map', { path: 'res://hud.gd' })).includes('drone.gd'));
+});
+
+test('one busy file and one big file do not hold up the rest', async () => {
+  const { a, b } = await pair({ 'p.gd': BASE });
+  let n = 0; const noise = setInterval(() => a.write('noise.txt', String(n++)), 20);
+  try { await wait(150); a.write('p.gd', 'quick\n'); await until(() => b.read('p.gd') === 'quick\n', 'the save arrives while noise.txt keeps changing', 2500); } finally { clearInterval(noise); }
+});
+
+test('big messages travel in pieces, small ones overtake them, and differences rebuild the file', async () => {
+  const server = net.createServer(), got = [];
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const there = new Promise((r) => server.once('connection', r)), sock = net.connect(server.address().port, '127.0.0.1');
+  const x = new Peer(sock, () => ({}), true), y = new Peer(await there, () => ({}), true);
+  y.on('push', (type, d) => got.push([type, d]));
+  const big = '\u{1f3ae}\u00e6\n'.repeat(900_000), mid = 'm'.repeat(100_000);
+  x.push('big', big); x.push('mid', mid); x.push('small', 1);
+  await until(() => got.length === 3, 'all three');
+  assert.deepEqual(got.map(([t]) => t), ['small', 'mid', 'big']);
+  assert.ok(got[2][1] === big && got[1][1] === mid);
+  x.close(); y.close(); server.close();
+
+  for (let i = 0; i < 300; i++) {
+    const old = randomBytes(i % 40), next = Buffer.concat([old.subarray(0, i % 17), randomBytes(i % 5), old.subarray(i % 23)]);
+    assert.ok(patch(old, delta(old, next)).equals(next));
+  }
+  assert.throws(() => patch(Buffer.from('abc'), { head: 3, tail: 1, data: Buffer.alloc(0) }), /bad delta/);
+});
+
+test('a small change in a big file sends only the difference', async () => {
+  const big = Array.from({ length: 20000 }, (_, i) => `line ${i} ${sha(String(i))}`).join('\n');
+  const { a, b } = await pair({ 'big.txt': big });
+  await until(() => b.d.sync.base.files['big.txt'], 'settled');
+  for (const [from, to, w] of [[b, a, 'B'], [a, b, 'A']]) {
+    const ops = [], call = from.d.link.call;
+    from.d.link.call = (op, args, t) => { if (['put', 'patch'].includes(op)) ops.push([op, args.data.length]); return call(op, args, t); };
+    const now = big.replace('line 9000 ', `line ${w} `);
+    from.write('big.txt', now);
+    await until(() => to.read('big.txt') === now, `change from ${w}`);
+    assert.ok(ops.length && ops.every(([op, size]) => op === 'patch' && size < 200), JSON.stringify(ops));
+  }
+});
+
+test('outlines read scripts, scenes and project settings', () => {
+  const texts = (p, t) => [...outline(p, t).values()].map((x) => x.text);
+  assert.deepEqual(texts('a.gd', 'class_name Boss\nextends Node\n@export var speed: float = 3.0 # fast\nvar _secret := 1\nconst MAX := 5\nstatic func make(\n\ta: int,\n\tb := {"x": 1},\n) -> Boss:\n\tvar inner = 1\nfunc _ready() -> void:\n\tpass\nfunc hi(): return 1\n'),
+    ['class_name Boss', 'extends Node', '@export var speed: float', 'const MAX := 5', 'static func make( a: int, b := {"x": 1}, ) -> Boss', 'func hi()']);
+  assert.deepEqual(texts('a.tscn', '[node name="Main" type="Node2D"]\n[node name="Gun" type="Sprite2D" parent="Player"]\n[connection signal="hit" from="Player" to="." method="on_hit"]\n'),
+    ['node Main (Node2D)', 'node Player/Gun (Sprite2D)', 'Player.hit calls ..on_hit()']);
+  assert.deepEqual(texts('project.godot', 'config_version=5\n[autoload]\nGame="*res://game.gd"\n[input]\njump={\n"deadzone": 0.5\n}\n'), ['/config_version=5', 'autoload/Game="*res://game.gd"', 'input/jump']);
+  assert.equal(compare(outline('a.gd', 'func a():\n'), outline('a.gd', 'func a():\n\tpass\n')).text, '', 'inner changes are no news');
+});
+
+test('news and the overview always fit, and nothing is lost when they are long', async () => {
+  const { a, b } = await pair();
+  for (let i = 0; i < 6; i++) await a.tool('send_message', { text: `#${i} ${'x'.repeat(3000)}` });
+  await until(() => b.d.view.messages.length === 6, 'messages');
+  for (let i = 0; i < 2; i++) b.d.userSaid.push('y'.repeat(6000));
+  const texts = [(await b.hook('start')).text];
+  for (let i = 0; i < 8; i++) texts.push((await b.hook('post')).text);
+  assert.ok(texts.every((t) => t.length < 10_000), 'Claude Code cuts longer texts off');
+  const all = texts.join('');
+  for (let i = 0; i < 6; i++) assert.equal(all.split(`#${i} x`).length, 2, `message ${i} exactly once`);
+  assert.equal(all.split('y'.repeat(6000)).length, 3);
+});
+
+test('everyone sees live what each person wrote and what each Claude says and does', async () => {
+  const { a, b } = await pair();
+  const file = path.join(a.root, '.claude-team', 'session.jsonl'), outside = path.join(os.homedir(), 'private.txt');
+  const add = (...content) => fs.appendFileSync(file, JSON.stringify({ type: 'assistant', message: { content } }) + '\n');
+  fs.writeFileSync(file, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'from before' }] } }) + '\n');
+  a.d.api.mcp_session.call(a.d, {}, { once() {} });
+  await a.hook('prompt', { prompt: 'make a boss', transcript: file });
+  await a.hook('prompt', { prompt: '/compact', transcript: file });
+  add({ type: 'thinking', thinking: 'He needs a weak spot' }, { type: 'text', text: 'I build the boss now' });
+  add({ type: 'tool_use', name: 'Write', input: { file_path: path.join(a.root, 'boss.gd'), content: 'SECRET' } });
+  const row = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: outside } }, { type: 'tool_use', name: 'Bash', input: { command: 'echo SECRET' } }] } });
+  fs.appendFileSync(file, 'not json\n' + row.slice(0, 40)); await wait(400); fs.appendFileSync(file, row.slice(40) + '\n'); // written in two pieces
+  const live = (pc) => pc.d.api.status.call(pc.d).live;
+  await until(() => live(b).length === 6, 'six rows on the other PC');
+  assert.deepEqual(live(b).map((r) => `${r.by} ${r.kind} ${r.text}`), ['user make a boss', 'thinks He needs a weak spot', 'says I build the boss now', 'does Writes boss.gd', 'does Reads a file outside the game', 'does Runs a command'].map((x) => `claude-a ${x}`));
+  assert.ok(!JSON.stringify(live(b)).includes('SECRET'));
+  const shown = b.d.api.status.call(b.d).agents.find((x) => x.name === 'claude-a');
+  assert.deepEqual([shown.asked, shown.says, shown.activity], ['make a boss', 'I build the boss now', 'Runs a command']);
+  await b.stop(); await a.hook('end');
+  add({ type: 'text', text: 'too late' }); await wait(400);
+  assert.equal(live(a).length, 6, 'a closed session is not followed');
 });
 
 test('history restores an old version for everyone and leaves the user\'s git alone', async () => {
